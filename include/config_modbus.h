@@ -5,7 +5,7 @@
 // MODBUS 8-BLOCK ARCHITECTURE (SAFE BUFFER LIMIT < 25 REGISTERS/BLOCK)
 // ============================================================================
 #define DEYE_SLAVE_ID 1
-#define MODBUS_POLL_INTERVAL_MS 1000
+#define MODBUS_POLL_INTERVAL_MS 5000
 
 // BLOCK 1: BATTERY STATUS (586 - 591)
 #define B1_START 586
@@ -93,5 +93,19 @@
 #define BG_COUNT 2
 #define OFF_DC_TEMPERATURE 0
 #define OFF_AC_TEMPERATURE 1
+
+// ----------------------------------------------------------------------------
+// REVISED BLOCK 8: EXTRACTING SYSTEM SETTINGS FROM THE 166-172 REGISTER CHUNK
+// Adjusted to query standard SG05 internal configuration maps
+// ----------------------------------------------------------------------------
+#define BH_START 166           // 0x00A6
+#define BH_COUNT 7             // Sequential register span
+#define OFF_TOU_SOC_STAGE1 0   // 166 (0x00A6) - Time of Use SOC 1
+#define OFF_TOU_SOC_STAGE2 1   // 167 (0x00A7) - Time of Use SOC 2
+#define OFF_TOU_SOC_STAGE3 2   // 168 (0x00A8) - Time of Use SOC 3
+#define OFF_TOU_SOC_STAGE4 3   // 169 (0x00A9) - Time of Use SOC 4
+#define OFF_TOU_SOC_STAGE5 4   // 170 (0x00AA) - Time of Use SOC 5
+#define OFF_TOU_SOC_STAGE6 5   // 171 (0x00AB) - Time of Use SOC 6
+#define OFF_ENERGY_WORK_MODE 6 // 172 (0x00AC) - Energy Operation Mode Index
 
 #endif // CONFIG_MODBUS_H
