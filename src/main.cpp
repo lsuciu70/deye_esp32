@@ -199,8 +199,8 @@ void publishDiscoveryConfigs() {
   sendHomeAssistantDiscovery("AC Temperature", "ac_temperature", "°C",
                              "temperature", "ac_temperature", "measurement", 1);
 
-  // Inverter System Operational Settings (Fixed generic formats for strict
-  // parsing)
+  // Inverter System Operational Settings mapped as generic entities to bypass
+  // type rejection rules
   sendHomeAssistantDiscovery("Inverter Work Mode Raw", "energy_work_mode", "",
                              "", "energy_work_mode", "", 0);
   sendHomeAssistantDiscovery("TOU Battery Capacity Stage 1", "tou_soc_stage1",
@@ -518,9 +518,12 @@ void loop() {
     }
     delay(20);
 
-    // --- REVISED TRANSACTION BH: TARGETING SG05 REGISTERS 166-172 ---
+    // --- REVISED TRANSACTION BH: TARGETING SCREEN-ALIGNED REGISTERS 127-135
+    // ---
     uint8_t rH = InverterNode.readHoldingRegisters(BH_START, BH_COUNT);
     if (rH == InverterNode.ku8MBSuccess) {
+      workModeRaw = parseRule1Unsigned(
+          InverterNode.getResponseBuffer(OFF_ENERGY_WORK_MODE));
       touSoc1 = parseRule1Unsigned(
           InverterNode.getResponseBuffer(OFF_TOU_SOC_STAGE1));
       touSoc2 = parseRule1Unsigned(
@@ -533,185 +536,182 @@ void loop() {
           InverterNode.getResponseBuffer(OFF_TOU_SOC_STAGE5));
       touSoc6 = parseRule1Unsigned(
           InverterNode.getResponseBuffer(OFF_TOU_SOC_STAGE6));
-      workModeRaw = parseRule1Unsigned(
-          InverterNode.getResponseBuffer(OFF_ENERGY_WORK_MODE));
       bH = true;
     }
 
     if (bA && b1 && b2a && b2b && bD && bE && bF && bG && bH) {
-      String jsonPayload =
-          "{"
-          "\"pv1_power\":" +
-          String(pv1Power) +
-          ","
-          "\"pv2_power\":" +
-          String(pv2Power) +
-          ","
-          "\"solar_power\":" +
-          String(pv1Power + pv2Power) +
-          ","
-          "\"pv1_voltage\":" +
-          String(pv1Volt, 2) +
-          ","
-          "\"pv2_voltage\":" +
-          String(pv2Volt, 2) +
-          ","
-          "\"pv1_current\":" +
-          String(pv1Curr, 1) +
-          ","
-          "\"pv2_current\":" +
-          String(pv2Curr, 1) +
-          ","
-          "\"daily_production\":" +
-          String(dailyProduction, 1) +
-          ","
-          "\"total_production\":" +
-          String(totalProduction, 1) +
-          ","
-          "\"battery_temperature\":" +
-          String(batTemp, 1) +
-          ","
-          "\"battery_voltage\":" +
-          String(batVolt, 2) +
-          ","
-          "\"battery_soc\":" +
-          String(batSoc) +
-          ","
-          "\"battery_power\":" +
-          String(batPower) +
-          ","
-          "\"battery_current\":" +
-          String(batCurr, 2) +
-          ","
-          "\"daily_battery_charge\":" +
-          String(dailyBatCharge, 1) +
-          ","
-          "\"daily_battery_discharge\":" +
-          String(dailyBatDischarge, 1) +
-          ","
-          "\"total_battery_charge\":" +
-          String(totalBatCharge, 1) +
-          ","
-          "\"total_battery_discharge\":" +
-          String(totalBatDischarge, 1) +
-          ","
-          "\"total_grid_power\":" +
-          String(totalGridPower) +
-          ","
-          "\"grid_voltage_l1\":" +
-          String(gridVoltL1, 2) +
-          ","
-          "\"grid_voltage_l2\":" +
-          String(gridVoltL2, 2) +
-          ","
-          "\"grid_voltage_l3\":" +
-          String(gridVoltL3, 2) +
-          ","
-          "\"current_l1\":" +
-          String(currentL1, 2) +
-          ","
-          "\"current_l2\":" +
-          String(currentL2, 2) +
-          ","
-          "\"current_l3\":" +
-          String(currentL3, 2) +
-          ","
-          "\"internal_ct_l1_power\":" +
-          String(intCtL1) +
-          ","
-          "\"internal_ct_l2_power\":" +
-          String(intCtL2) +
-          ","
-          "\"internal_ct_l3_power\":" +
-          String(intCtL3) +
-          ","
-          "\"external_ct_l1_power\":" +
-          String(extCtL1) +
-          ","
-          "\"external_ct_l2_power\":" +
-          String(extCtL2) +
-          ","
-          "\"external_ct_l3_power\":" +
-          String(extCtL3) +
-          ","
-          "\"daily_energy_bought\":" +
-          String(dailyEnergyBought, 1) +
-          ","
-          "\"daily_energy_sold\":" +
-          String(dailyEnergySold, 1) +
-          ","
-          "\"total_energy_bought\":" +
-          String(totalEnergyBought, 1) +
-          ","
-          "\"total_energy_sold\":" +
-          String(totalEnergySold, 1) +
-          ","
-          "\"total_grid_production\":" +
-          String(totalGridProd, 1) +
-          ","
-          "\"total_load_power\":" +
-          String(totalLoadPower) +
-          ","
-          "\"load_l1_power\":" +
-          String(loadL1Power) +
-          ","
-          "\"load_l2_power\":" +
-          String(loadL2Power) +
-          ","
-          "\"load_l3_power\":" +
-          String(loadL3Power) +
-          ","
-          "\"load_voltage_l1\":" +
-          String(loadVoltL1, 2) +
-          ","
-          "\"load_voltage_l2\":" +
-          String(loadVoltL2, 2) +
-          ","
-          "\"load_voltage_l3\":" +
-          String(loadVoltL3, 2) +
-          ","
-          "\"daily_load_consumption\":" +
-          String(dailyLoadCons, 1) +
-          ","
-          "\"total_load_consumption\":" +
-          String(totalLoadCons, 1) +
-          ","
-          "\"inverter_l1_power\":" +
-          String(invL1Power) +
-          ","
-          "\"inverter_l2_power\":" +
-          String(invL2Power) +
-          ","
-          "\"inverter_l3_power\":" +
-          String(invL3Power) +
-          ","
-          "\"dc_temperature\":" +
-          String(dcTemp, 1) +
-          ","
-          "\"ac_temperature\":" +
-          String(acTemp, 1) +
-          ","
-          // Pipe the calibrated SG05 values into the JSON string stream
-          "\"energy_work_mode\":" +
-          String(workModeRaw) +
-          ","
-          "\"tou_soc_stage1\":" +
-          String(touSoc1) +
-          ","
-          "\"tou_soc_stage2\":" +
-          String(touSoc2) +
-          ","
-          "\"tou_soc_stage3\":" +
-          String(touSoc3) +
-          ","
-          "\"tou_soc_stage4\":" +
-          String(touSoc4) +
-          ","
-          "\"tou_soc_stage5\":" +
-          String(touSoc5) +
-          ","
-          "\"tou_soc_stage6\":" +
-          String(touSoc6) + "}";
+      String jsonPayload = "{"
+                           "\"pv1_power\":" +
+                           String(pv1Power) +
+                           ","
+                           "\"pv2_power\":" +
+                           String(pv2Power) +
+                           ","
+                           "\"solar_power\":" +
+                           String(pv1Power + pv2Power) +
+                           ","
+                           "\"pv1_voltage\":" +
+                           String(pv1Volt, 2) +
+                           ","
+                           "\"pv2_voltage\":" +
+                           String(pv2Volt, 2) +
+                           ","
+                           "\"pv1_current\":" +
+                           String(pv1Curr, 1) +
+                           ","
+                           "\"pv2_current\":" +
+                           String(pv2Curr, 1) +
+                           ","
+                           "\"daily_production\":" +
+                           String(dailyProduction, 1) +
+                           ","
+                           "\"total_production\":" +
+                           String(totalProduction, 1) +
+                           ","
+                           "\"battery_temperature\":" +
+                           String(batTemp, 1) +
+                           ","
+                           "\"battery_voltage\":" +
+                           String(batVolt, 2) +
+                           ","
+                           "\"battery_soc\":" +
+                           String(batSoc) +
+                           ","
+                           "\"battery_power\":" +
+                           String(batPower) +
+                           ","
+                           "\"battery_current\":" +
+                           String(batCurr, 2) +
+                           ","
+                           "\"daily_battery_charge\":" +
+                           String(dailyBatCharge, 1) +
+                           ","
+                           "\"daily_battery_discharge\":" +
+                           String(dailyBatDischarge, 1) +
+                           ","
+                           "\"total_battery_charge\":" +
+                           String(totalBatCharge, 1) +
+                           ","
+                           "\"total_battery_discharge\":" +
+                           String(totalBatDischarge, 1) +
+                           ","
+                           "\"total_grid_power\":" +
+                           String(totalGridPower) +
+                           ","
+                           "\"grid_voltage_l1\":" +
+                           String(gridVoltL1, 2) +
+                           ","
+                           "\"grid_voltage_l2\":" +
+                           String(gridVoltL2, 2) +
+                           ","
+                           "\"grid_voltage_l3\":" +
+                           String(gridVoltL3, 2) +
+                           ","
+                           "\"current_l1\":" +
+                           String(currentL1, 2) +
+                           ","
+                           "\"current_l2\":" +
+                           String(currentL2, 2) +
+                           ","
+                           "\"current_l3\":" +
+                           String(currentL3, 2) +
+                           ","
+                           "\"internal_ct_l1_power\":" +
+                           String(intCtL1) +
+                           ","
+                           "\"internal_ct_l2_power\":" +
+                           String(intCtL2) +
+                           ","
+                           "\"internal_ct_l3_power\":" +
+                           String(intCtL3) +
+                           ","
+                           "\"external_ct_l1_power\":" +
+                           String(extCtL1) +
+                           ","
+                           "\"external_ct_l2_power\":" +
+                           String(extCtL2) +
+                           ","
+                           "\"external_ct_l3_power\":" +
+                           String(extCtL3) +
+                           ","
+                           "\"daily_energy_bought\":" +
+                           String(dailyEnergyBought, 1) +
+                           ","
+                           "\"daily_energy_sold\":" +
+                           String(dailyEnergySold, 1) +
+                           ","
+                           "\"total_energy_bought\":" +
+                           String(totalEnergyBought, 1) +
+                           ","
+                           "\"total_energy_sold\":" +
+                           String(totalEnergySold, 1) +
+                           ","
+                           "\"total_grid_production\":" +
+                           String(totalGridProd, 1) +
+                           ","
+                           "\"total_load_power\":" +
+                           String(totalLoadPower) +
+                           ","
+                           "\"load_l1_power\":" +
+                           String(loadL1Power) +
+                           ","
+                           "\"load_l2_power\":" +
+                           String(loadL2Power) +
+                           ","
+                           "\"load_l3_power\":" +
+                           String(loadL3Power) +
+                           ","
+                           "\"load_voltage_l1\":" +
+                           String(loadVoltL1, 2) +
+                           ","
+                           "\"load_voltage_l2\":" +
+                           String(loadVoltL2, 2) +
+                           ","
+                           "\"load_voltage_l3\":" +
+                           String(loadVoltL3, 2) +
+                           ","
+                           "\"daily_load_consumption\":" +
+                           String(dailyLoadCons, 1) +
+                           ","
+                           "\"total_load_consumption\":" +
+                           String(totalLoadCons, 1) +
+                           ","
+                           "\"inverter_l1_power\":" +
+                           String(invL1Power) +
+                           ","
+                           "\"inverter_l2_power\":" +
+                           String(invL2Power) +
+                           ","
+                           "\"inverter_l3_power\":" +
+                           String(invL3Power) +
+                           ","
+                           "\"dc_temperature\":" +
+                           String(dcTemp, 1) +
+                           ","
+                           "\"ac_temperature\":" +
+                           String(acTemp, 1) +
+                           ","
+                           // Pipe verified matrix into the payload stream
+                           "\"energy_work_mode\":" +
+                           String(workModeRaw) +
+                           ","
+                           "\"tou_soc_stage1\":" +
+                           String(touSoc1) +
+                           ","
+                           "\"tou_soc_stage2\":" +
+                           String(touSoc2) +
+                           ","
+                           "\"tou_soc_stage3\":" +
+                           String(touSoc3) +
+                           ","
+                           "\"tou_soc_stage4\":" +
+                           String(touSoc4) +
+                           ","
+                           "\"tou_soc_stage5\":" +
+                           String(touSoc5) +
+                           ","
+                           "\"tou_soc_stage6\":" +
+                           String(touSoc6) + "}";
 
       MqttClient.publish(MQTT_STATE_TOPIC, jsonPayload.c_str());
       logPrintln("\n[SUCCESS] Aligned SG05 Settings telemetry successfully "
