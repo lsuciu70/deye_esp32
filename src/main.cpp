@@ -1,6 +1,7 @@
 #include "config.h"
 #include "config_modbus.h"
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <ArduinoOTA.h>
 #include <HardwareSerial.h>
 #include <ModbusMaster.h>
@@ -15,6 +16,8 @@ WiFiClient WifiMqttClient;
 PubSubClient MqttClient(WifiMqttClient);
 
 unsigned long lastModbusPoll = 0;
+unsigned long lastNetworkCheck = 0;
+const unsigned long NETWORK_RETRY_INTERVAL = 5000;
 
 void logPrint(const String &text) {
   Serial.print(text);
@@ -79,11 +82,12 @@ void publishDiscoveryConfigs() {
   logPrintln(
       "Publishing absolute YAML layout with precise float decorators to HA...");
 
-  // Electrical Telemetry Sensors
   sendHomeAssistantDiscovery("PV1 Power", "pv1_power", "W", "power",
                              "pv1_power", "measurement", 0);
   sendHomeAssistantDiscovery("PV2 Power", "pv2_power", "W", "power",
                              "pv2_power", "measurement", 0);
+  sendHomeAssistantDiscovery("Solar Power", "solar_power", "W", "power",
+                             "solar_power", "measurement", 0);
   sendHomeAssistantDiscovery("PV1 Voltage", "pv1_voltage", "V", "voltage",
                              "pv1_voltage", "measurement", 2);
   sendHomeAssistantDiscovery("PV2 Voltage", "pv2_voltage", "V", "voltage",
@@ -199,8 +203,6 @@ void publishDiscoveryConfigs() {
   sendHomeAssistantDiscovery("AC Temperature", "ac_temperature", "°C",
                              "temperature", "ac_temperature", "measurement", 1);
 
-  // Inverter System Operational Settings (Fixed generic formats for strict
-  // parsing)
   sendHomeAssistantDiscovery("Inverter Work Mode Raw", "energy_work_mode", "",
                              "", "energy_work_mode", "", 0);
   sendHomeAssistantDiscovery("TOU Battery Capacity Stage 1", "tou_soc_stage1",
@@ -223,16 +225,14 @@ void publishDiscoveryConfigs() {
                              0);
 }
 
-void reconnectMqtt() {
-  while (!MqttClient.connected()) {
-    logPrint("Connecting to MQTT Broker (" + String(MQTT_SERVER) + ")...");
-    String clientId = "DeyeChunkHub-" + String(random(0xffff), HEX);
-    if (MqttClient.connect(clientId.c_str())) {
-      logPrintln(" SUCCESS.");
-      publishDiscoveryConfigs();
-    } else {
-      delay(5000);
-    }
+void tryMqttConnect() {
+  logPrint("Attempting MQTT Connection (" + String(MQTT_SERVER) + ")...");
+  String clientId = "DeyeChunkHub-" + String(random(0xffff), HEX);
+  if (MqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD)) {
+    logPrintln(" SUCCESS.");
+    publishDiscoveryConfigs();
+  } else {
+    logPrintln(" FAILED.");
   }
 }
 
@@ -244,20 +244,17 @@ uint32_t parseYamlRule3U32(uint16_t lowWord, uint16_t highWord) {
 }
 
 float parseYamlTemperature(uint16_t rawValue) {
-  int16_t signedVal = (int16_t)rawValue;
-  if (signedVal >= 1000) {
-    return ((float)signedVal - 1000.0f) * 0.1f;
-  }
-  return (float)signedVal * 0.1f;
+  // Corectat ecuația termică standard Modbus Deye pentru a permite valori
+  // negative
+  return ((float)rawValue - 1000.0f) * 0.1f;
 }
 
 void setup() {
   Serial.begin(115200);
+
+  // Inițializare rețea non-blocantă
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-  }
 
   TelnetServer.begin();
   TelnetServer.setNoDelay(true);
@@ -278,9 +275,20 @@ void setup() {
 void loop() {
   ArduinoOTA.handle();
   handleTelnetConnection();
-  if (!MqttClient.connected())
-    reconnectMqtt();
-  MqttClient.loop();
+
+  // Management asincron de rețea și MQTT
+  if (millis() - lastNetworkCheck >= NETWORK_RETRY_INTERVAL) {
+    lastNetworkCheck = millis();
+    if (WiFi.status() != WL_CONNECTED) {
+      WiFi.reconnect();
+    } else if (!MqttClient.connected()) {
+      tryMqttConnect();
+    }
+  }
+
+  if (MqttClient.connected()) {
+    MqttClient.loop();
+  }
 
   if (millis() - lastModbusPoll >= MODBUS_POLL_INTERVAL_MS) {
     lastModbusPoll = millis();
@@ -309,7 +317,6 @@ void loop() {
           totalEnergySold = 0, totalLoadCons = 0, totalProduction = 0,
           totalGridProd = 0;
 
-    // Registers internal variables
     uint16_t workModeRaw = 0;
     uint16_t touSoc1 = 0, touSoc2 = 0, touSoc3 = 0, touSoc4 = 0, touSoc5 = 0,
              touSoc6 = 0;
@@ -371,8 +378,9 @@ void loop() {
     // --- TRANSACTION 1 ---
     uint8_t r1 = InverterNode.readHoldingRegisters(B1_START, B1_COUNT);
     if (r1 == InverterNode.ku8MBSuccess) {
-      batTemp = parseYamlTemperature(
-          InverterNode.getResponseBuffer(OFF_BAT_TEMPERATURE));
+      batTemp = (float)((int16_t)InverterNode.getResponseBuffer(
+                    OFF_BAT_TEMPERATURE)) *
+                0.1f;
       batVolt =
           parseRule1Unsigned(InverterNode.getResponseBuffer(OFF_BAT_VOLTAGE)) *
           0.01f;
@@ -518,7 +526,7 @@ void loop() {
     }
     delay(20);
 
-    // --- REVISED TRANSACTION BH: TARGETING SG05 REGISTERS 166-172 ---
+    // --- TRANSACTION BH ---
     uint8_t rH = InverterNode.readHoldingRegisters(BH_START, BH_COUNT);
     if (rH == InverterNode.ku8MBSuccess) {
       touSoc1 = parseRule1Unsigned(
@@ -539,183 +547,90 @@ void loop() {
     }
 
     if (bA && b1 && b2a && b2b && bD && bE && bF && bG && bH) {
-      String jsonPayload =
-          "{"
-          "\"pv1_power\":" +
-          String(pv1Power) +
-          ","
-          "\"pv2_power\":" +
-          String(pv2Power) +
-          ","
-          "\"solar_power\":" +
-          String(pv1Power + pv2Power) +
-          ","
-          "\"pv1_voltage\":" +
-          String(pv1Volt, 2) +
-          ","
-          "\"pv2_voltage\":" +
-          String(pv2Volt, 2) +
-          ","
-          "\"pv1_current\":" +
-          String(pv1Curr, 1) +
-          ","
-          "\"pv2_current\":" +
-          String(pv2Curr, 1) +
-          ","
-          "\"daily_production\":" +
-          String(dailyProduction, 1) +
-          ","
-          "\"total_production\":" +
-          String(totalProduction, 1) +
-          ","
-          "\"battery_temperature\":" +
-          String(batTemp, 1) +
-          ","
-          "\"battery_voltage\":" +
-          String(batVolt, 2) +
-          ","
-          "\"battery_soc\":" +
-          String(batSoc) +
-          ","
-          "\"battery_power\":" +
-          String(batPower) +
-          ","
-          "\"battery_current\":" +
-          String(batCurr, 2) +
-          ","
-          "\"daily_battery_charge\":" +
-          String(dailyBatCharge, 1) +
-          ","
-          "\"daily_battery_discharge\":" +
-          String(dailyBatDischarge, 1) +
-          ","
-          "\"total_battery_charge\":" +
-          String(totalBatCharge, 1) +
-          ","
-          "\"total_battery_discharge\":" +
-          String(totalBatDischarge, 1) +
-          ","
-          "\"total_grid_power\":" +
-          String(totalGridPower) +
-          ","
-          "\"grid_voltage_l1\":" +
-          String(gridVoltL1, 2) +
-          ","
-          "\"grid_voltage_l2\":" +
-          String(gridVoltL2, 2) +
-          ","
-          "\"grid_voltage_l3\":" +
-          String(gridVoltL3, 2) +
-          ","
-          "\"current_l1\":" +
-          String(currentL1, 2) +
-          ","
-          "\"current_l2\":" +
-          String(currentL2, 2) +
-          ","
-          "\"current_l3\":" +
-          String(currentL3, 2) +
-          ","
-          "\"internal_ct_l1_power\":" +
-          String(intCtL1) +
-          ","
-          "\"internal_ct_l2_power\":" +
-          String(intCtL2) +
-          ","
-          "\"internal_ct_l3_power\":" +
-          String(intCtL3) +
-          ","
-          "\"external_ct_l1_power\":" +
-          String(extCtL1) +
-          ","
-          "\"external_ct_l2_power\":" +
-          String(extCtL2) +
-          ","
-          "\"external_ct_l3_power\":" +
-          String(extCtL3) +
-          ","
-          "\"daily_energy_bought\":" +
-          String(dailyEnergyBought, 1) +
-          ","
-          "\"daily_energy_sold\":" +
-          String(dailyEnergySold, 1) +
-          ","
-          "\"total_energy_bought\":" +
-          String(totalEnergyBought, 1) +
-          ","
-          "\"total_energy_sold\":" +
-          String(totalEnergySold, 1) +
-          ","
-          "\"total_grid_production\":" +
-          String(totalGridProd, 1) +
-          ","
-          "\"total_load_power\":" +
-          String(totalLoadPower) +
-          ","
-          "\"load_l1_power\":" +
-          String(loadL1Power) +
-          ","
-          "\"load_l2_power\":" +
-          String(loadL2Power) +
-          ","
-          "\"load_l3_power\":" +
-          String(loadL3Power) +
-          ","
-          "\"load_voltage_l1\":" +
-          String(loadVoltL1, 2) +
-          ","
-          "\"load_voltage_l2\":" +
-          String(loadVoltL2, 2) +
-          ","
-          "\"load_voltage_l3\":" +
-          String(loadVoltL3, 2) +
-          ","
-          "\"daily_load_consumption\":" +
-          String(dailyLoadCons, 1) +
-          ","
-          "\"total_load_consumption\":" +
-          String(totalLoadCons, 1) +
-          ","
-          "\"inverter_l1_power\":" +
-          String(invL1Power) +
-          ","
-          "\"inverter_l2_power\":" +
-          String(invL2Power) +
-          ","
-          "\"inverter_l3_power\":" +
-          String(invL3Power) +
-          ","
-          "\"dc_temperature\":" +
-          String(dcTemp, 1) +
-          ","
-          "\"ac_temperature\":" +
-          String(acTemp, 1) +
-          ","
-          // Pipe the calibrated SG05 values into the JSON string stream
-          "\"energy_work_mode\":" +
-          String(workModeRaw) +
-          ","
-          "\"tou_soc_stage1\":" +
-          String(touSoc1) +
-          ","
-          "\"tou_soc_stage2\":" +
-          String(touSoc2) +
-          ","
-          "\"tou_soc_stage3\":" +
-          String(touSoc3) +
-          ","
-          "\"tou_soc_stage4\":" +
-          String(touSoc4) +
-          ","
-          "\"tou_soc_stage5\":" +
-          String(touSoc5) +
-          ","
-          "\"tou_soc_stage6\":" +
-          String(touSoc6) + "}";
+      // Implementare ArduinoJson pentru a preveni fragmentarea memoriei
+      JsonDocument doc;
 
-      MqttClient.publish(MQTT_STATE_TOPIC, jsonPayload.c_str());
-      logPrintln("\n[SUCCESS] Aligned SG05 Settings telemetry successfully "
-                 "dispatched.");
+      doc["pv1_power"] = pv1Power;
+      doc["pv2_power"] = pv2Power;
+      doc["solar_power"] = pv1Power + pv2Power;
+
+      // Functiile built-in pt float în ArduinoJson preiau automat precizia
+      // necesară
+      doc["pv1_voltage"] = serialized(String(pv1Volt, 2));
+      doc["pv2_voltage"] = serialized(String(pv2Volt, 2));
+      doc["pv1_current"] = serialized(String(pv1Curr, 1));
+      doc["pv2_current"] = serialized(String(pv2Curr, 1));
+
+      doc["daily_production"] = serialized(String(dailyProduction, 1));
+      doc["total_production"] = serialized(String(totalProduction, 1));
+
+      doc["battery_temperature"] = serialized(String(batTemp, 1));
+      doc["battery_voltage"] = serialized(String(batVolt, 2));
+      doc["battery_soc"] = batSoc;
+      doc["battery_power"] = batPower;
+      doc["battery_current"] = serialized(String(batCurr, 2));
+
+      doc["daily_battery_charge"] = serialized(String(dailyBatCharge, 1));
+      doc["daily_battery_discharge"] = serialized(String(dailyBatDischarge, 1));
+      doc["total_battery_charge"] = serialized(String(totalBatCharge, 1));
+      doc["total_battery_discharge"] = serialized(String(totalBatDischarge, 1));
+
+      doc["total_grid_power"] = totalGridPower;
+      doc["grid_voltage_l1"] = serialized(String(gridVoltL1, 2));
+      doc["grid_voltage_l2"] = serialized(String(gridVoltL2, 2));
+      doc["grid_voltage_l3"] = serialized(String(gridVoltL3, 2));
+      doc["current_l1"] = serialized(String(currentL1, 2));
+      doc["current_l2"] = serialized(String(currentL2, 2));
+      doc["current_l3"] = serialized(String(currentL3, 2));
+
+      doc["internal_ct_l1_power"] = intCtL1;
+      doc["internal_ct_l2_power"] = intCtL2;
+      doc["internal_ct_l3_power"] = intCtL3;
+      doc["external_ct_l1_power"] = extCtL1;
+      doc["external_ct_l2_power"] = extCtL2;
+      doc["external_ct_l3_power"] = extCtL3;
+
+      doc["daily_energy_bought"] = serialized(String(dailyEnergyBought, 1));
+      doc["daily_energy_sold"] = serialized(String(dailyEnergySold, 1));
+      doc["total_energy_bought"] = serialized(String(totalEnergyBought, 1));
+      doc["total_energy_sold"] = serialized(String(totalEnergySold, 1));
+      doc["total_grid_production"] = serialized(String(totalGridProd, 1));
+
+      doc["total_load_power"] = totalLoadPower;
+      doc["load_l1_power"] = loadL1Power;
+      doc["load_l2_power"] = loadL2Power;
+      doc["load_l3_power"] = loadL3Power;
+      doc["load_voltage_l1"] = serialized(String(loadVoltL1, 2));
+      doc["load_voltage_l2"] = serialized(String(loadVoltL2, 2));
+      doc["load_voltage_l3"] = serialized(String(loadVoltL3, 2));
+
+      doc["daily_load_consumption"] = serialized(String(dailyLoadCons, 1));
+      doc["total_load_consumption"] = serialized(String(totalLoadCons, 1));
+
+      doc["inverter_l1_power"] = invL1Power;
+      doc["inverter_l2_power"] = invL2Power;
+      doc["inverter_l3_power"] = invL3Power;
+
+      doc["dc_temperature"] = serialized(String(dcTemp, 1));
+      doc["ac_temperature"] = serialized(String(acTemp, 1));
+
+      doc["energy_work_mode"] = workModeRaw;
+      doc["tou_soc_stage1"] = touSoc1;
+      doc["tou_soc_stage2"] = touSoc2;
+      doc["tou_soc_stage3"] = touSoc3;
+      doc["tou_soc_stage4"] = touSoc4;
+      doc["tou_soc_stage5"] = touSoc5;
+      doc["tou_soc_stage6"] = touSoc6;
+
+      // Alocare statică pentru buffer pentru a evita alocarea dinamică
+      char jsonBuffer[1536];
+      serializeJson(doc, jsonBuffer);
+
+      if (MqttClient.connected()) {
+        MqttClient.publish(MQTT_STATE_TOPIC, jsonBuffer);
+        logPrintln("\n[SUCCESS] Aligned SG05 Settings telemetry successfully "
+                   "dispatched.");
+      }
     }
   }
 }
