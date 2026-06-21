@@ -1,4 +1,5 @@
 #include "NetworkManager.h"
+#include "Logger.h"
 #include "config.h"
 #include <ArduinoJson.h>
 #include <ArduinoOTA.h>
@@ -33,9 +34,8 @@ void NetworkManager::begin() {
 }
 
 void NetworkManager::loop() {
-  if (millis() - lastSuccessfulPublishMs >=
-      MQTT_PUBLISH_WATCHDOG_TIMEOUT_MS) {
-    Serial.println(
+  if (millis() - lastSuccessfulPublishMs >= MQTT_PUBLISH_WATCHDOG_TIMEOUT_MS) {
+    Logger::logPrintln(
         "[ERROR] MQTT telemetry publish watchdog expired: no successful "
         "telemetry publish for 15 minutes. Rebooting ESP32...");
     delay(MQTT_PUBLISH_WATCHDOG_REBOOT_DELAY_MS);
@@ -61,7 +61,7 @@ void NetworkManager::loop() {
       ArduinoOTA.setHostname(OTA_HOSTNAME);
       ArduinoOTA.begin();
       otaStarted = true;
-      Serial.println("\n[SYSTEM] WiFi Connected. OTA Ready.");
+      Logger::logPrintln("\n[SYSTEM] WiFi Connected. OTA Ready.");
     }
     ArduinoOTA.handle();
 
@@ -69,13 +69,13 @@ void NetworkManager::loop() {
     if (!MqttClient.connected()) {
       if (millis() - lastMqttRetry >= 5000) {
         lastMqttRetry = millis();
-        Serial.print("[MQTT] Connecting to broker...");
+        Logger::logPrint("[MQTT] Connecting to broker...");
         String clientId = "DeyeChunkHub-" + String(random(0xffff), HEX);
         if (MqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD)) {
-          Serial.println(" SUCCESS.");
+          Logger::logPrintln(" SUCCESS.");
           publishDiscoveryConfigs();
         } else {
-          Serial.println(" FAILED.");
+          Logger::logPrintln(" FAILED.");
         }
       }
     } else {
@@ -116,7 +116,8 @@ void NetworkManager::sendHomeAssistantDiscovery(
 }
 
 void NetworkManager::publishDiscoveryConfigs() {
-  Serial.println("[MQTT] Registering Discovery sensors in Home Assistant...");
+  Logger::logPrintln(
+      "[MQTT] Registering Discovery sensors in Home Assistant...");
   sendHomeAssistantDiscovery("PV1 Power", "pv1_power", "W", "power",
                              "pv1_power", "measurement", 0);
   sendHomeAssistantDiscovery("PV2 Power", "pv2_power", "W", "power",
