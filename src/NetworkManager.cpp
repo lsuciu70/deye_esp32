@@ -13,6 +13,10 @@ PubSubClient MqttClient(WifiMqttClient);
 
 bool otaStarted = false;
 unsigned long lastMqttRetry = 0;
+unsigned long lastSuccessfulPublishMs = 0;
+
+constexpr unsigned long MQTT_PUBLISH_WATCHDOG_TIMEOUT_MS = 15UL * 60UL * 1000UL;
+constexpr unsigned long MQTT_PUBLISH_WATCHDOG_REBOOT_DELAY_MS = 1000UL;
 
 void NetworkManager::begin() {
   WiFi.mode(WIFI_STA);
@@ -25,9 +29,19 @@ void NetworkManager::begin() {
 
   MqttClient.setServer(MQTT_SERVER, MQTT_PORT);
   MqttClient.setBufferSize(2048);
+  lastSuccessfulPublishMs = millis();
 }
 
 void NetworkManager::loop() {
+  if (millis() - lastSuccessfulPublishMs >=
+      MQTT_PUBLISH_WATCHDOG_TIMEOUT_MS) {
+    Serial.println(
+        "[ERROR] MQTT telemetry publish watchdog expired: no successful "
+        "telemetry publish for 15 minutes. Rebooting ESP32...");
+    delay(MQTT_PUBLISH_WATCHDOG_REBOOT_DELAY_MS);
+    ESP.restart();
+  }
+
   // 1. Gestiune Telnet Terminal
   if (TelnetServer.hasClient()) {
     if (!TelnetClient || !TelnetClient.connected()) {
@@ -325,5 +339,7 @@ void NetworkManager::publishState(const InverterData &data) {
 
   char jsonBuffer[2048];
   serializeJson(doc, jsonBuffer);
-  MqttClient.publish(MQTT_STATE_TOPIC, jsonBuffer);
+  if (MqttClient.publish(MQTT_STATE_TOPIC, jsonBuffer)) {
+    lastSuccessfulPublishMs = millis();
+  }
 }
