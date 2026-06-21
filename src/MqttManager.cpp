@@ -1,0 +1,297 @@
+#include "MqttManager.h"
+#include "Logger.h"
+#include "config.h"
+#include <ArduinoJson.h>
+#include <WiFi.h>
+
+MqttManager::MqttManager()
+    : wifiClient(nullptr), mqttClient(nullptr), lastMqttCheck(0) {}
+
+MqttManager::~MqttManager() {
+  delete mqttClient;
+  delete wifiClient;
+}
+
+void MqttManager::begin() {
+  wifiClient = new WiFiClient();
+  mqttClient = new PubSubClient(*wifiClient);
+  mqttClient->setServer(MQTT_SERVER, MQTT_PORT);
+  mqttClient->setBufferSize(2048);
+}
+
+void MqttManager::loop() {
+  if (!mqttClient)
+    return;
+
+  if (millis() - lastMqttCheck >= 5000) {
+    lastMqttCheck = millis();
+    if (WiFi.status() == WL_CONNECTED && !mqttClient->connected()) {
+      Logger::logPrint("Attempting MQTT Connection...");
+      String clientId = "DeyeChunkHub-" + String(random(0xffff), HEX);
+      if (mqttClient->connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD)) {
+        Logger::logPrintln(" SUCCESS.");
+        publishDiscoveryConfigs();
+      } else {
+        Logger::logPrintln(" FAILED.");
+      }
+    }
+  }
+  if (mqttClient->connected())
+    mqttClient->loop();
+}
+
+void MqttManager::sendHomeAssistantDiscovery(
+    const String &sensor_name, const String &uniq_id, const String &unit,
+    const String &device_class, const String &state_key,
+    const String &state_class, int precision) {
+  if (!mqttClient)
+    return;
+
+  String topic = "homeassistant/sensor/deye_hub/" + uniq_id + "/config";
+  String payload = "{";
+  payload += "\"name\":\"" + sensor_name + "\",";
+  payload += "\"uniq_id\":\"deye_hub_" + uniq_id + "\",";
+  payload += "\"stat_t\":\"" + String(MQTT_STATE_TOPIC) + "\",";
+  if (unit.length() > 0)
+    payload += "\"unit_of_meas\":\"" + unit + "\",";
+  if (device_class.length() > 0)
+    payload += "\"dev_cla\":\"" + device_class + "\",";
+  if (state_class.length() > 0)
+    payload += "\"stat_cla\":\"" + state_class + "\",";
+  payload += "\"val_tpl\":\"{{ value_json." + state_key + " | float }}\",";
+  payload += "\"sug_dsp_prd\":" + String(precision) + ",";
+  payload += "\"dev\":{\"ids\":[\"deye_inverter_hub\"],\"name\":\"Deye "
+             "Inverter Bridge\",\"mf\":\"Deye\",\"mdl\":\"SUN-15K-SG05LP3\"}}";
+
+  mqttClient->publish(topic.c_str(), payload.c_str(), true);
+}
+
+void MqttManager::publishDiscoveryConfigs() {
+  Logger::logPrintln("Publishing HA Discovery payloads...");
+
+  sendHomeAssistantDiscovery("PV1 Power", "pv1_power", "W", "power",
+                             "pv1_power", "measurement", 0);
+  sendHomeAssistantDiscovery("PV2 Power", "pv2_power", "W", "power",
+                             "pv2_power", "measurement", 0);
+  sendHomeAssistantDiscovery("Total Solar Power", "solar_power", "W", "power",
+                             "solar_power", "measurement", 0);
+  sendHomeAssistantDiscovery("PV1 Voltage", "pv1_voltage", "V", "voltage",
+                             "pv1_voltage", "measurement", 2);
+  sendHomeAssistantDiscovery("PV2 Voltage", "pv2_voltage", "V", "voltage",
+                             "pv2_voltage", "measurement", 2);
+  sendHomeAssistantDiscovery("PV1 Current", "pv1_current", "A", "current",
+                             "pv1_current", "measurement", 1);
+  sendHomeAssistantDiscovery("PV2 Current", "pv2_current", "A", "current",
+                             "pv2_current", "measurement", 1);
+  sendHomeAssistantDiscovery("Daily Production", "daily_production", "kWh",
+                             "energy", "daily_production", "total_increasing",
+                             1);
+  sendHomeAssistantDiscovery("Total Production", "total_production", "kWh",
+                             "energy", "total_production", "total_increasing",
+                             1);
+  sendHomeAssistantDiscovery("Battery Temperature", "battery_temperature", "°C",
+                             "temperature", "battery_temperature",
+                             "measurement", 1);
+  sendHomeAssistantDiscovery("Battery Voltage", "battery_voltage", "V",
+                             "voltage", "battery_voltage", "measurement", 2);
+  sendHomeAssistantDiscovery("Battery SOC", "battery_soc", "%", "battery",
+                             "battery_soc", "measurement", 0);
+  sendHomeAssistantDiscovery("Battery Power", "battery_power", "W", "power",
+                             "battery_power", "measurement", 0);
+  sendHomeAssistantDiscovery("Battery Current", "battery_current", "A",
+                             "current", "battery_current", "measurement", 2);
+  sendHomeAssistantDiscovery("Daily Battery Charge", "daily_battery_charge",
+                             "kWh", "energy", "daily_battery_charge",
+                             "total_increasing", 1);
+  sendHomeAssistantDiscovery("Daily Battery Discharge",
+                             "daily_battery_discharge", "kWh", "energy",
+                             "daily_battery_discharge", "total_increasing", 1);
+  sendHomeAssistantDiscovery("Total Battery Charge", "total_battery_charge",
+                             "kWh", "energy", "total_battery_charge",
+                             "total_increasing", 1);
+  sendHomeAssistantDiscovery("Total Battery Discharge",
+                             "total_battery_discharge", "kWh", "energy",
+                             "total_battery_discharge", "total_increasing", 1);
+  sendHomeAssistantDiscovery("Total Grid Power", "total_grid_power", "W",
+                             "power", "total_grid_power", "measurement", 0);
+  sendHomeAssistantDiscovery("Grid Voltage L1", "grid_voltage_l1", "V",
+                             "voltage", "grid_voltage_l1", "measurement", 2);
+  sendHomeAssistantDiscovery("Grid Voltage L2", "grid_voltage_l2", "V",
+                             "voltage", "grid_voltage_l2", "measurement", 2);
+  sendHomeAssistantDiscovery("Grid Voltage L3", "grid_voltage_l3", "V",
+                             "voltage", "grid_voltage_l3", "measurement", 2);
+  sendHomeAssistantDiscovery("Current L1", "current_l1", "A", "current",
+                             "current_l1", "measurement", 2);
+  sendHomeAssistantDiscovery("Current L2", "current_l2", "A", "current",
+                             "current_l2", "measurement", 2);
+  sendHomeAssistantDiscovery("Current L3", "current_l3", "A", "current",
+                             "current_l3", "measurement", 2);
+  sendHomeAssistantDiscovery("Internal CT L1 Power", "internal_ct_l1_power",
+                             "W", "power", "internal_ct_l1_power",
+                             "measurement", 0);
+  sendHomeAssistantDiscovery("Internal CT L2 Power", "internal_ct_l2_power",
+                             "W", "power", "internal_ct_l2_power",
+                             "measurement", 0);
+  sendHomeAssistantDiscovery("Internal CT L3 Power", "internal_ct_l3_power",
+                             "W", "power", "internal_ct_l3_power",
+                             "measurement", 0);
+  sendHomeAssistantDiscovery("External CT L1 Power", "external_ct_l1_power",
+                             "W", "power", "external_ct_l1_power",
+                             "measurement", 0);
+  sendHomeAssistantDiscovery("External CT L2 Power", "external_ct_l2_power",
+                             "W", "power", "external_ct_l2_power",
+                             "measurement", 0);
+  sendHomeAssistantDiscovery("External CT L3 Power", "external_ct_l3_power",
+                             "W", "power", "external_ct_l3_power",
+                             "measurement", 0);
+  sendHomeAssistantDiscovery("Daily Energy Bought", "daily_energy_bought",
+                             "kWh", "energy", "daily_energy_bought",
+                             "total_increasing", 1);
+  sendHomeAssistantDiscovery("Daily Energy Sold", "daily_energy_sold", "kWh",
+                             "energy", "daily_energy_sold", "total_increasing",
+                             1);
+  sendHomeAssistantDiscovery("Total Energy Bought", "total_energy_bought",
+                             "kWh", "energy", "total_energy_bought",
+                             "total_increasing", 1);
+  sendHomeAssistantDiscovery("Total Energy Sold", "total_energy_sold", "kWh",
+                             "energy", "total_energy_sold", "total_increasing",
+                             1);
+  sendHomeAssistantDiscovery("Total Grid Production", "total_grid_production",
+                             "kWh", "energy", "total_grid_production",
+                             "total_increasing", 1);
+  sendHomeAssistantDiscovery("Total Load Power", "total_load_power", "W",
+                             "power", "total_load_power", "measurement", 0);
+  sendHomeAssistantDiscovery("Load L1 Power", "load_l1_power", "W", "power",
+                             "load_l1_power", "measurement", 0);
+  sendHomeAssistantDiscovery("Load L2 Power", "load_l2_power", "W", "power",
+                             "load_l2_power", "measurement", 0);
+  sendHomeAssistantDiscovery("Load L3 Power", "load_l3_power", "W", "power",
+                             "load_l3_power", "measurement", 0);
+  sendHomeAssistantDiscovery("Load Voltage L1", "load_voltage_l1", "V",
+                             "voltage", "load_voltage_l1", "measurement", 2);
+  sendHomeAssistantDiscovery("Load Voltage L2", "load_voltage_l2", "V",
+                             "voltage", "load_voltage_l2", "measurement", 2);
+  sendHomeAssistantDiscovery("Load Voltage L3", "load_voltage_l3", "V",
+                             "voltage", "load_voltage_l3", "measurement", 2);
+  sendHomeAssistantDiscovery("Daily Load Consumption", "daily_load_consumption",
+                             "kWh", "energy", "daily_load_consumption",
+                             "total_increasing", 1);
+  sendHomeAssistantDiscovery("Total Load Consumption", "total_load_consumption",
+                             "kWh", "energy", "total_load_consumption",
+                             "total_increasing", 1);
+  sendHomeAssistantDiscovery("Inverter L1 Power", "inverter_l1_power", "W",
+                             "power", "inverter_l1_power", "measurement", 0);
+  sendHomeAssistantDiscovery("Inverter L2 Power", "inverter_l2_power", "W",
+                             "power", "inverter_l2_power", "measurement", 0);
+  sendHomeAssistantDiscovery("Inverter L3 Power", "inverter_l3_power", "W",
+                             "power", "inverter_l3_power", "measurement", 0);
+  sendHomeAssistantDiscovery("DC Temperature", "dc_temperature", "°C",
+                             "temperature", "dc_temperature", "measurement", 1);
+  sendHomeAssistantDiscovery("AC Temperature", "ac_temperature", "°C",
+                             "temperature", "ac_temperature", "measurement", 1);
+
+  sendHomeAssistantDiscovery("Inverter Work Mode Raw", "energy_work_mode", "",
+                             "", "energy_work_mode", "", 0);
+  sendHomeAssistantDiscovery("TOU Battery Capacity Stage 1", "tou_soc_stage1",
+                             "%", "battery", "tou_soc_stage1", "measurement",
+                             0);
+  sendHomeAssistantDiscovery("TOU Battery Capacity Stage 2", "tou_soc_stage2",
+                             "%", "battery", "tou_soc_stage2", "measurement",
+                             0);
+  sendHomeAssistantDiscovery("TOU Battery Capacity Stage 3", "tou_soc_stage3",
+                             "%", "battery", "tou_soc_stage3", "measurement",
+                             0);
+  sendHomeAssistantDiscovery("TOU Battery Capacity Stage 4", "tou_soc_stage4",
+                             "%", "battery", "tou_soc_stage4", "measurement",
+                             0);
+  sendHomeAssistantDiscovery("TOU Battery Capacity Stage 5", "tou_soc_stage5",
+                             "%", "battery", "tou_soc_stage5", "measurement",
+                             0);
+  sendHomeAssistantDiscovery("TOU Battery Capacity Stage 6", "tou_soc_stage6",
+                             "%", "battery", "tou_soc_stage6", "measurement",
+                             0);
+}
+
+void MqttManager::publishState(const InverterData &data) {
+  if (!mqttClient || !mqttClient->connected())
+    return;
+
+  JsonDocument doc;
+  doc["pv1_power"] = data.pv1Power;
+  doc["pv2_power"] = data.pv2Power;
+  doc["solar_power"] = data.pv1Power + data.pv2Power;
+
+  doc["pv1_voltage"] = serialized(String(data.pv1Volt, 2));
+  doc["pv2_voltage"] = serialized(String(data.pv2Volt, 2));
+  doc["pv1_current"] = serialized(String(data.pv1Curr, 1));
+  doc["pv2_current"] = serialized(String(data.pv2Curr, 1));
+
+  doc["daily_production"] = serialized(String(data.dailyProduction, 1));
+  doc["total_production"] = serialized(String(data.totalProduction, 1));
+
+  doc["battery_temperature"] = serialized(String(data.batTemp, 1));
+  doc["battery_voltage"] = serialized(String(data.batVolt, 2));
+  doc["battery_soc"] = data.batSoc;
+  doc["battery_power"] = data.batPower;
+  doc["battery_current"] = serialized(String(data.batCurr, 2));
+
+  doc["daily_battery_charge"] = serialized(String(data.dailyBatCharge, 1));
+  doc["daily_battery_discharge"] =
+      serialized(String(data.dailyBatDischarge, 1));
+  doc["total_battery_charge"] = serialized(String(data.totalBatCharge, 1));
+  doc["total_battery_discharge"] =
+      serialized(String(data.totalBatDischarge, 1));
+
+  doc["total_grid_power"] = data.totalGridPower;
+  doc["grid_voltage_l1"] = serialized(String(data.gridVoltL1, 2));
+  doc["grid_voltage_l2"] = serialized(String(data.gridVoltL2, 2));
+  doc["grid_voltage_l3"] = serialized(String(data.gridVoltL3, 2));
+  doc["current_l1"] = serialized(String(data.currentL1, 2));
+  doc["current_l2"] = serialized(String(data.currentL2, 2));
+  doc["current_l3"] = serialized(String(data.currentL3, 2));
+
+  doc["internal_ct_l1_power"] = data.intCtL1;
+  doc["internal_ct_l2_power"] = data.intCtL2;
+  doc["internal_ct_l3_power"] = data.intCtL3;
+  doc["external_ct_l1_power"] = data.extCtL1;
+  doc["external_ct_l2_power"] = data.extCtL2;
+  doc["external_ct_l3_power"] = data.extCtL3;
+
+  doc["daily_energy_bought"] = serialized(String(data.dailyEnergyBought, 1));
+  doc["daily_energy_sold"] = serialized(String(data.dailyEnergySold, 1));
+  doc["total_energy_bought"] = serialized(String(data.totalEnergyBought, 1));
+  doc["total_energy_sold"] = serialized(String(data.totalEnergySold, 1));
+  doc["total_grid_production"] = serialized(String(data.totalGridProd, 1));
+
+  doc["total_load_power"] = data.totalLoadPower;
+  doc["load_l1_power"] = data.loadL1Power;
+  doc["load_l2_power"] = data.loadL2Power;
+  doc["load_l3_power"] = data.loadL3Power;
+  doc["load_voltage_l1"] = serialized(String(data.loadVoltL1, 2));
+  doc["load_voltage_l2"] = serialized(String(data.loadVoltL2, 2));
+  doc["load_voltage_l3"] = serialized(String(data.loadVoltL3, 2));
+
+  doc["daily_load_consumption"] = serialized(String(data.dailyLoadCons, 1));
+  doc["total_load_consumption"] = serialized(String(data.totalLoadCons, 1));
+
+  doc["inverter_l1_power"] = data.invL1Power;
+  doc["inverter_l2_power"] = data.invL2Power;
+  doc["inverter_l3_power"] = data.invL3Power;
+
+  doc["dc_temperature"] = serialized(String(data.dcTemp, 1));
+  doc["ac_temperature"] = serialized(String(data.acTemp, 1));
+
+  doc["energy_work_mode"] = data.workModeRaw;
+  doc["tou_soc_stage1"] = data.touSoc[0];
+  doc["tou_soc_stage2"] = data.touSoc[1];
+  doc["tou_soc_stage3"] = data.touSoc[2];
+  doc["tou_soc_stage4"] = data.touSoc[3];
+  doc["tou_soc_stage5"] = data.touSoc[4];
+  doc["tou_soc_stage6"] = data.touSoc[5];
+
+  char jsonBuffer[2048];
+  serializeJson(doc, jsonBuffer);
+
+  mqttClient->publish(MQTT_STATE_TOPIC, jsonBuffer);
+  Logger::logPrintln("[SUCCESS] Telemetry dispatched.");
+}

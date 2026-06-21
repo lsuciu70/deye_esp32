@@ -5,7 +5,7 @@
 // MODBUS 8-BLOCK ARCHITECTURE (SAFE BUFFER LIMIT < 25 REGISTERS/BLOCK)
 // ============================================================================
 #define DEYE_SLAVE_ID 1
-#define MODBUS_POLL_INTERVAL_MS 5000
+#define MODBUS_POLL_INTERVAL_MS 1000
 
 // BLOCK 1: BATTERY STATUS (586 - 591)
 #define B1_START 586
