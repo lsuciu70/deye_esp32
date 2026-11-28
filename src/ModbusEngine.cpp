@@ -158,12 +158,6 @@ uint8_t ModbusEngine::poll(InverterData &data) {
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_EXTERNAL_CT_L3));
     data.totalGridPower =
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_TOTAL_GRID_POWER));
-    data.invL1Power =
-        parseRule2Signed(InverterNode.getResponseBuffer(OFF_INVERTER_L1_POWER));
-    data.invL2Power =
-        parseRule2Signed(InverterNode.getResponseBuffer(OFF_INVERTER_L2_POWER));
-    data.invL3Power =
-        parseRule2Signed(InverterNode.getResponseBuffer(OFF_INVERTER_L3_POWER));
   }
 
   if (readBlock(4, BD_START, BD_COUNT)) {

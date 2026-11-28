@@ -14,6 +14,10 @@ PubSubClient MqttClient(WifiMqttClient);
 
 bool otaStarted = false;
 bool inverterOnline = false;
+unsigned long lastAvailabilityMs = 0;
+
+// Re-assert availability periodically so a late LWT can't stick
+constexpr unsigned long AVAILABILITY_REPUBLISH_MS = 60UL * 1000UL;
 unsigned long lastMqttRetry = 0;
 unsigned long lastSuccessfulPublishMs = 0;
 
@@ -61,9 +65,11 @@ void NetworkManager::loop() {
       if (millis() - lastMqttRetry >= 5000) {
         lastMqttRetry = millis();
         Logger::logPrint("[MQTT] Connecting to broker...");
-        String clientId = "DeyeChunkHub-" + String(random(0xffff), HEX);
+        // Fixed client ID: the broker drops a stale session (and fires its
+        // LWT) at connect time, before we publish "online" below.
+        const char *clientId = OTA_HOSTNAME;
         // LWT: broker marks every sensor unavailable if the hub drops off
-        if (MqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD,
+        if (MqttClient.connect(clientId, MQTT_USER, MQTT_PASSWORD,
                                MQTT_AVAILABILITY_TOPIC, 0, true, "offline")) {
           Logger::logPrintln(" SUCCESS.");
           publishDiscoveryConfigs();
@@ -74,6 +80,8 @@ void NetworkManager::loop() {
       }
     } else {
       MqttClient.loop();
+      if (millis() - lastAvailabilityMs >= AVAILABILITY_REPUBLISH_MS)
+        publishAvailability();
     }
   } else {
     otaStarted = false;
@@ -105,9 +113,11 @@ void NetworkManager::service() {
 }
 
 void NetworkManager::publishAvailability() {
-  if (MqttClient.connected())
-    MqttClient.publish(MQTT_AVAILABILITY_TOPIC,
-                       inverterOnline ? "online" : "offline", true);
+  if (!MqttClient.connected())
+    return;
+  MqttClient.publish(MQTT_AVAILABILITY_TOPIC,
+                     inverterOnline ? "online" : "offline", true);
+  lastAvailabilityMs = millis();
 }
 
 void NetworkManager::setInverterOnline(bool online) {
