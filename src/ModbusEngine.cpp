@@ -86,8 +86,7 @@ bool ModbusEngine::poll(InverterData &data) {
   if (InverterNode.readHoldingRegisters(B1_START, B1_COUNT) ==
       InverterNode.ku8MBSuccess) {
     data.batTemp =
-        (float)((int16_t)InverterNode.getResponseBuffer(OFF_BAT_TEMPERATURE)) *
-        0.1f;
+        parseYamlTemperature(InverterNode.getResponseBuffer(OFF_BAT_TEMPERATURE));
     data.batVolt =
         parseRule1Unsigned(InverterNode.getResponseBuffer(OFF_BAT_VOLTAGE)) *
         0.01f;
