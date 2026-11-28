@@ -100,11 +100,6 @@ uint8_t ModbusEngine::poll(InverterData &data) {
             InverterNode.getResponseBuffer(OFF_TOTAL_PRODUCTION),
             InverterNode.getResponseBuffer(OFF_TOTAL_PRODUCTION + 1)) *
         0.1f;
-    data.totalGridProd =
-        parseYamlRule3U32(
-            InverterNode.getResponseBuffer(OFF_TOTAL_GRID_PROD),
-            InverterNode.getResponseBuffer(OFF_TOTAL_GRID_PROD + 1)) *
-        0.1f;
   }
 
   if (readBlock(1, B1_START, B1_COUNT)) {

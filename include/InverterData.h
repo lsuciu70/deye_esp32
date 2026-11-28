@@ -23,7 +23,6 @@ struct InverterData {
   int16_t totalGridPower = 0;
   float dailyEnergyBought = 0, dailyEnergySold = 0;
   float totalEnergyBought = 0, totalEnergySold = 0;
-  float totalGridProd = 0;
 
   // Load
   float loadVoltL1 = 0, loadVoltL2 = 0, loadVoltL3 = 0;

@@ -258,9 +258,6 @@ void NetworkManager::publishDiscoveryConfigs() {
   sendHomeAssistantDiscovery("Total Energy Sold", "total_energy_sold", "kWh",
                              "energy", "total_energy_sold", "total_increasing",
                              1);
-  sendHomeAssistantDiscovery("Total Grid Production", "total_grid_production",
-                             "kWh", "energy", "total_grid_production",
-                             "total_increasing", 1);
   sendHomeAssistantDiscovery("Total Load Power", "total_load_power", "W",
                              "power", "total_load_power", "measurement", 0);
   sendHomeAssistantDiscovery("Load L1 Power", "load_l1_power", "W", "power",
@@ -370,7 +367,6 @@ void NetworkManager::publishState(const InverterData &data) {
   doc["daily_energy_sold"] = serialized(String(data.dailyEnergySold, 1));
   doc["total_energy_bought"] = serialized(String(data.totalEnergyBought, 1));
   doc["total_energy_sold"] = serialized(String(data.totalEnergySold, 1));
-  doc["total_grid_production"] = serialized(String(data.totalGridProd, 1));
 
   doc["total_load_power"] = data.totalLoadPower;
   doc["load_l1_power"] = data.loadL1Power;
