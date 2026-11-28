@@ -1,4 +1,5 @@
 #include "ModbusEngine.h"
+#include "NetworkManager.h"
 #include "config.h"
 #include "config_modbus.h"
 #include <ModbusMaster.h>
@@ -16,6 +17,31 @@ void ModbusEngine::begin() {
   InverterNode.begin(DEYE_SLAVE_ID, Serial1);
   InverterNode.preTransmission(preTransmission);
   InverterNode.postTransmission(postTransmission);
+  // Keep OTA / MQTT / Telnet responsive while waiting for Modbus replies
+  InverterNode.idle(NetworkManager::service);
+}
+
+bool ModbusEngine::readBlock(uint8_t blockIndex, uint16_t start,
+                             uint16_t count) {
+  if (aborted) {
+    failedBlocks++;
+    return false;
+  }
+  if (blockIndex > 0)
+    delay(20); // inter-frame gap between consecutive requests
+
+  uint8_t result = InverterNode.readHoldingRegisters(start, count);
+  if (result == InverterNode.ku8MBSuccess) {
+    seenMask |= (1u << blockIndex);
+    return true;
+  }
+
+  failedBlocks++;
+  if (result == InverterNode.ku8MBResponseTimedOut) {
+    // Inverter not answering: skip the remaining blocks of this cycle
+    aborted = true;
+  }
+  return false;
 }
 
 uint16_t ModbusEngine::parseRule1Unsigned(uint16_t raw) { return raw; }
@@ -27,11 +53,11 @@ float ModbusEngine::parseYamlTemperature(uint16_t raw) {
   return ((float)raw - 1000.0f) * 0.1f;
 }
 
-bool ModbusEngine::poll(InverterData &data) {
-  bool success = true;
+uint8_t ModbusEngine::poll(InverterData &data) {
+  failedBlocks = 0;
+  aborted = false;
 
-  if (InverterNode.readHoldingRegisters(BA_START, BA_COUNT) ==
-      InverterNode.ku8MBSuccess) {
+  if (readBlock(0, BA_START, BA_COUNT)) {
     data.dailyBatCharge =
         InverterNode.getResponseBuffer(OFF_DAILY_BAT_CHARGE) * 0.1f;
     data.dailyBatDischarge =
@@ -79,12 +105,9 @@ bool ModbusEngine::poll(InverterData &data) {
             InverterNode.getResponseBuffer(OFF_TOTAL_GRID_PROD),
             InverterNode.getResponseBuffer(OFF_TOTAL_GRID_PROD + 1)) *
         0.1f;
-  } else
-    success = false;
-  delay(20);
+  }
 
-  if (InverterNode.readHoldingRegisters(B1_START, B1_COUNT) ==
-      InverterNode.ku8MBSuccess) {
+  if (readBlock(1, B1_START, B1_COUNT)) {
     data.batTemp =
         parseYamlTemperature(InverterNode.getResponseBuffer(OFF_BAT_TEMPERATURE));
     data.batVolt =
@@ -97,12 +120,9 @@ bool ModbusEngine::poll(InverterData &data) {
     data.batCurr =
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_BAT_CURRENT)) *
         0.01f;
-  } else
-    success = false;
-  delay(20);
+  }
 
-  if (InverterNode.readHoldingRegisters(B2A_START, B2A_COUNT) ==
-      InverterNode.ku8MBSuccess) {
+  if (readBlock(2, B2A_START, B2A_COUNT)) {
     data.gridVoltL1 = parseRule1Unsigned(
                           InverterNode.getResponseBuffer(OFF_GRID_VOLTAGE_L1)) *
                       0.1f;
@@ -131,12 +151,9 @@ bool ModbusEngine::poll(InverterData &data) {
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_EXTERNAL_CT_L1));
     data.extCtL2 =
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_EXTERNAL_CT_L2));
-  } else
-    success = false;
-  delay(20);
+  }
 
-  if (InverterNode.readHoldingRegisters(B2B_START, B2B_COUNT) ==
-      InverterNode.ku8MBSuccess) {
+  if (readBlock(3, B2B_START, B2B_COUNT)) {
     data.extCtL3 =
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_EXTERNAL_CT_L3));
     data.totalGridPower =
@@ -147,12 +164,9 @@ bool ModbusEngine::poll(InverterData &data) {
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_INVERTER_L2_POWER));
     data.invL3Power =
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_INVERTER_L3_POWER));
-  } else
-    success = false;
-  delay(20);
+  }
 
-  if (InverterNode.readHoldingRegisters(BD_START, BD_COUNT) ==
-      InverterNode.ku8MBSuccess) {
+  if (readBlock(4, BD_START, BD_COUNT)) {
     data.currentL1 =
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_CURRENT_L1)) *
         0.01f;
@@ -168,12 +182,9 @@ bool ModbusEngine::poll(InverterData &data) {
         InverterNode.getResponseBuffer(OFF_INVERTER_L2_POWER_D));
     data.invL3Power = parseRule2Signed(
         InverterNode.getResponseBuffer(OFF_INVERTER_L3_POWER_D));
-  } else
-    success = false;
-  delay(20);
+  }
 
-  if (InverterNode.readHoldingRegisters(BE_START, BE_COUNT) ==
-      InverterNode.ku8MBSuccess) {
+  if (readBlock(5, BE_START, BE_COUNT)) {
     data.loadVoltL1 = parseRule1Unsigned(
                           InverterNode.getResponseBuffer(OFF_LOAD_VOLTAGE_L1)) *
                       0.1f;
@@ -191,12 +202,9 @@ bool ModbusEngine::poll(InverterData &data) {
         parseRule1Unsigned(InverterNode.getResponseBuffer(OFF_LOAD_L3_POWER));
     data.totalLoadPower = parseRule1Unsigned(
         InverterNode.getResponseBuffer(OFF_TOTAL_LOAD_POWER));
-  } else
-    success = false;
-  delay(20);
+  }
 
-  if (InverterNode.readHoldingRegisters(BF_START, BF_COUNT) ==
-      InverterNode.ku8MBSuccess) {
+  if (readBlock(6, BF_START, BF_COUNT)) {
     data.pv1Power =
         parseRule1Unsigned(InverterNode.getResponseBuffer(OFF_PV1_POWER));
     data.pv2Power =
@@ -213,22 +221,16 @@ bool ModbusEngine::poll(InverterData &data) {
     data.pv2Curr =
         parseRule1Unsigned(InverterNode.getResponseBuffer(OFF_PV2_CURRENT)) *
         0.1f;
-  } else
-    success = false;
-  delay(20);
+  }
 
-  if (InverterNode.readHoldingRegisters(BG_START, BG_COUNT) ==
-      InverterNode.ku8MBSuccess) {
+  if (readBlock(7, BG_START, BG_COUNT)) {
     data.dcTemp = parseYamlTemperature(
         InverterNode.getResponseBuffer(OFF_DC_TEMPERATURE));
     data.acTemp = parseYamlTemperature(
         InverterNode.getResponseBuffer(OFF_AC_TEMPERATURE));
-  } else
-    success = false;
-  delay(20);
+  }
 
-  if (InverterNode.readHoldingRegisters(BH_START, BH_COUNT) ==
-      InverterNode.ku8MBSuccess) {
+  if (readBlock(8, BH_START, BH_COUNT)) {
     data.touSoc[0] =
         parseRule1Unsigned(InverterNode.getResponseBuffer(OFF_TOU_SOC_STAGE1));
     data.touSoc[1] =
@@ -243,8 +245,8 @@ bool ModbusEngine::poll(InverterData &data) {
         parseRule1Unsigned(InverterNode.getResponseBuffer(OFF_TOU_SOC_STAGE6));
     data.workModeRaw = parseRule1Unsigned(
         InverterNode.getResponseBuffer(OFF_ENERGY_WORK_MODE));
-  } else
-    success = false;
+  }
 
-  return success;
+  data.modbusFailedBlocks = failedBlocks;
+  return failedBlocks;
 }

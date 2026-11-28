@@ -13,6 +13,7 @@ WiFiClient WifiMqttClient;
 PubSubClient MqttClient(WifiMqttClient);
 
 bool otaStarted = false;
+bool inverterOnline = false;
 unsigned long lastMqttRetry = 0;
 unsigned long lastSuccessfulPublishMs = 0;
 
@@ -43,17 +44,7 @@ void NetworkManager::loop() {
   }
 
   // 1. Gestiune Telnet Terminal
-  if (TelnetServer.hasClient()) {
-    if (!TelnetClient || !TelnetClient.connected()) {
-      if (TelnetClient)
-        TelnetClient.stop();
-      TelnetClient = TelnetServer.available();
-      TelnetClient.println(
-          "\n--- Connected to Deye Hub Dynamic Network Engine ---");
-    } else {
-      TelnetServer.available().stop();
-    }
-  }
+  handleTelnetClient();
 
   // 2. Gestiune asincronă WiFi & OTA Guard
   if (WiFi.status() == WL_CONNECTED) {
@@ -71,9 +62,12 @@ void NetworkManager::loop() {
         lastMqttRetry = millis();
         Logger::logPrint("[MQTT] Connecting to broker...");
         String clientId = "DeyeChunkHub-" + String(random(0xffff), HEX);
-        if (MqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD)) {
+        // LWT: broker marks every sensor unavailable if the hub drops off
+        if (MqttClient.connect(clientId.c_str(), MQTT_USER, MQTT_PASSWORD,
+                               MQTT_AVAILABILITY_TOPIC, 0, true, "offline")) {
           Logger::logPrintln(" SUCCESS.");
           publishDiscoveryConfigs();
+          publishAvailability();
         } else {
           Logger::logPrintln(" FAILED.");
         }
@@ -86,6 +80,46 @@ void NetworkManager::loop() {
   }
 }
 
+void NetworkManager::handleTelnetClient() {
+  if (TelnetServer.hasClient()) {
+    if (!TelnetClient || !TelnetClient.connected()) {
+      if (TelnetClient)
+        TelnetClient.stop();
+      TelnetClient = TelnetServer.available();
+      TelnetClient.println(
+          "\n--- Connected to Deye Hub Dynamic Network Engine ---");
+    } else {
+      TelnetServer.available().stop();
+    }
+  }
+}
+
+void NetworkManager::service() {
+  handleTelnetClient();
+  if (WiFi.status() != WL_CONNECTED)
+    return;
+  if (otaStarted)
+    ArduinoOTA.handle();
+  if (MqttClient.connected())
+    MqttClient.loop();
+}
+
+void NetworkManager::publishAvailability() {
+  if (MqttClient.connected())
+    MqttClient.publish(MQTT_AVAILABILITY_TOPIC,
+                       inverterOnline ? "online" : "offline", true);
+}
+
+void NetworkManager::setInverterOnline(bool online) {
+  if (online == inverterOnline)
+    return;
+  inverterOnline = online;
+  Logger::logPrintln(online ? "[SYSTEM] Inverter data available (online)."
+                            : "[ERROR] Inverter not responding, marking "
+                              "sensors offline.");
+  publishAvailability();
+}
+
 void NetworkManager::writeTelnet(const String &text) {
   if (TelnetClient && TelnetClient.connected()) {
     TelnetClient.print(text);
@@ -95,12 +129,15 @@ void NetworkManager::writeTelnet(const String &text) {
 void NetworkManager::sendHomeAssistantDiscovery(
     const String &sensor_name, const String &uniq_id, const String &unit,
     const String &device_class, const String &state_key,
-    const String &state_class, int precision) {
+    const String &state_class, int precision, bool diagnostic) {
   String topic = "homeassistant/sensor/deye_hub/" + uniq_id + "/config";
   String payload = "{";
   payload += "\"name\":\"" + sensor_name + "\",";
   payload += "\"uniq_id\":\"deye_hub_" + uniq_id + "\",";
   payload += "\"stat_t\":\"" + String(MQTT_STATE_TOPIC) + "\",";
+  payload += "\"avty_t\":\"" + String(MQTT_AVAILABILITY_TOPIC) + "\",";
+  if (diagnostic)
+    payload += "\"ent_cat\":\"diagnostic\",";
   if (unit.length() > 0)
     payload += "\"unit_of_meas\":\"" + unit + "\",";
   if (device_class.length() > 0)
@@ -265,6 +302,10 @@ void NetworkManager::publishDiscoveryConfigs() {
   sendHomeAssistantDiscovery("TOU Battery Capacity Stage 6", "tou_soc_stage6",
                              "%", "battery", "tou_soc_stage6", "measurement",
                              0);
+
+  sendHomeAssistantDiscovery("Modbus Failed Blocks", "modbus_failed_blocks", "",
+                             "", "modbus_failed_blocks", "measurement", 0,
+                             true);
 }
 
 void NetworkManager::publishState(const InverterData &data) {
@@ -346,6 +387,8 @@ void NetworkManager::publishState(const InverterData &data) {
   doc["tou_soc_stage4"] = data.touSoc[3];
   doc["tou_soc_stage5"] = data.touSoc[4];
   doc["tou_soc_stage6"] = data.touSoc[5];
+
+  doc["modbus_failed_blocks"] = data.modbusFailedBlocks;
 
   char jsonBuffer[2048];
   serializeJson(doc, jsonBuffer);

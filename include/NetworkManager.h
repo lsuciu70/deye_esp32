@@ -7,12 +7,19 @@ public:
   static void loop();
   static void publishState(const InverterData &data);
   static void writeTelnet(const String &text);
+  // Lightweight servicing (OTA, MQTT keepalive, Telnet accept) that is safe to
+  // call while blocked waiting on Modbus. Never (re)connects MQTT.
+  static void service();
+  // Publishes availability "online"/"offline" (retained) when it changes
+  static void setInverterOnline(bool online);
 
 private:
   static void publishDiscoveryConfigs();
+  static void publishAvailability();
+  static void handleTelnetClient();
   static void
   sendHomeAssistantDiscovery(const String &sensor_name, const String &uniq_id,
                              const String &unit, const String &device_class,
                              const String &state_key, const String &state_class,
-                             int precision);
+                             int precision, bool diagnostic = false);
 };

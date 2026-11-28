@@ -38,4 +38,7 @@ struct InverterData {
   // Settings
   uint16_t workModeRaw = 0;
   uint16_t touSoc[6] = {0};
+
+  // Diagnostics
+  uint8_t modbusFailedBlocks = 0;
 };

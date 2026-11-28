@@ -31,5 +31,6 @@ const char *const MQTT_USER = "";
 const char *const MQTT_PASSWORD = "";
 
 #define MQTT_STATE_TOPIC "deye_hub/solar/state"
+#define MQTT_AVAILABILITY_TOPIC "deye_hub/solar/availability"
 
 #endif // CONFIG_H
