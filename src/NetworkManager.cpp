@@ -169,12 +169,18 @@ void NetworkManager::publishDiscoveryConfigs() {
                              "voltage", "grid_voltage_l2", "measurement", 2);
   sendHomeAssistantDiscovery("Grid Voltage L3", "grid_voltage_l3", "V",
                              "voltage", "grid_voltage_l3", "measurement", 2);
-  sendHomeAssistantDiscovery("Current L1", "current_l1", "A", "current",
+  sendHomeAssistantDiscovery("Inverter Current L1", "current_l1", "A", "current",
                              "current_l1", "measurement", 2);
-  sendHomeAssistantDiscovery("Current L2", "current_l2", "A", "current",
+  sendHomeAssistantDiscovery("Inverter Current L2", "current_l2", "A", "current",
                              "current_l2", "measurement", 2);
-  sendHomeAssistantDiscovery("Current L3", "current_l3", "A", "current",
+  sendHomeAssistantDiscovery("Inverter Current L3", "current_l3", "A", "current",
                              "current_l3", "measurement", 2);
+  sendHomeAssistantDiscovery("Grid Current L1", "grid_current_l1", "A",
+                             "current", "grid_current_l1", "measurement", 2);
+  sendHomeAssistantDiscovery("Grid Current L2", "grid_current_l2", "A",
+                             "current", "grid_current_l2", "measurement", 2);
+  sendHomeAssistantDiscovery("Grid Current L3", "grid_current_l3", "A",
+                             "current", "grid_current_l3", "measurement", 2);
   sendHomeAssistantDiscovery("Internal CT L1 Power", "internal_ct_l1_power",
                              "W", "power", "internal_ct_l1_power",
                              "measurement", 0);
@@ -298,6 +304,9 @@ void NetworkManager::publishState(const InverterData &data) {
   doc["current_l1"] = serialized(String(data.currentL1, 2));
   doc["current_l2"] = serialized(String(data.currentL2, 2));
   doc["current_l3"] = serialized(String(data.currentL3, 2));
+  doc["grid_current_l1"] = serialized(String(data.gridCurrL1, 2));
+  doc["grid_current_l2"] = serialized(String(data.gridCurrL2, 2));
+  doc["grid_current_l3"] = serialized(String(data.gridCurrL3, 2));
 
   doc["internal_ct_l1_power"] = data.intCtL1;
   doc["internal_ct_l2_power"] = data.intCtL2;

@@ -118,13 +118,13 @@ bool ModbusEngine::poll(InverterData &data) {
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_INTERNAL_CT_L2));
     data.intCtL3 =
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_INTERNAL_CT_L3));
-    data.currentL1 =
+    data.gridCurrL1 =
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_GRID_CURRENT_L1)) *
         0.01f;
-    data.currentL2 =
+    data.gridCurrL2 =
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_GRID_CURRENT_L2)) *
         0.01f;
-    data.currentL3 =
+    data.gridCurrL3 =
         parseRule2Signed(InverterNode.getResponseBuffer(OFF_GRID_CURRENT_L3)) *
         0.01f;
     data.extCtL1 =
