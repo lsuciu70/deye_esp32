@@ -12,6 +12,11 @@ public:
   static void service();
   // Publishes availability "online"/"offline" (retained) when it changes
   static void setInverterOnline(bool online);
+  static bool isInverterOnline();
+  // Last state JSON built by publishState ("" until the first one) and the
+  // millis() when it was built. Served by the web dashboard.
+  static const char *lastStateJson();
+  static unsigned long lastStateMs();
 
 private:
   static void publishDiscoveryConfigs();

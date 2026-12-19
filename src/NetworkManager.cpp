@@ -1,5 +1,6 @@
 #include "NetworkManager.h"
 #include "Logger.h"
+#include "WebUi.h"
 #include "config.h"
 #include <ArduinoJson.h>
 #include <ArduinoOTA.h>
@@ -21,6 +22,9 @@ constexpr unsigned long AVAILABILITY_REPUBLISH_MS = 60UL * 1000UL;
 unsigned long lastMqttRetry = 0;
 unsigned long lastSuccessfulPublishMs = 0;
 
+char stateJson[2048] = "";
+unsigned long stateJsonMs = 0;
+
 constexpr unsigned long MQTT_PUBLISH_WATCHDOG_TIMEOUT_MS = 15UL * 60UL * 1000UL;
 constexpr unsigned long MQTT_PUBLISH_WATCHDOG_REBOOT_DELAY_MS = 1000UL;
 
@@ -32,6 +36,7 @@ void NetworkManager::begin() {
 
   TelnetServer.begin();
   TelnetServer.setNoDelay(true);
+  WebUi::begin();
 
   MqttClient.setServer(MQTT_SERVER, MQTT_PORT);
   MqttClient.setBufferSize(2048);
@@ -49,6 +54,7 @@ void NetworkManager::loop() {
 
   // 1. Gestiune Telnet Terminal
   handleTelnetClient();
+  WebUi::handle();
 
   // 2. Gestiune asincronă WiFi & OTA Guard
   if (WiFi.status() == WL_CONNECTED) {
@@ -104,6 +110,7 @@ void NetworkManager::handleTelnetClient() {
 
 void NetworkManager::service() {
   handleTelnetClient();
+  WebUi::handle();
   if (WiFi.status() != WL_CONNECTED)
     return;
   if (otaStarted)
@@ -129,6 +136,10 @@ void NetworkManager::setInverterOnline(bool online) {
                               "sensors offline.");
   publishAvailability();
 }
+
+bool NetworkManager::isInverterOnline() { return inverterOnline; }
+const char *NetworkManager::lastStateJson() { return stateJson; }
+unsigned long NetworkManager::lastStateMs() { return stateJsonMs; }
 
 void NetworkManager::writeTelnet(const String &text) {
   if (TelnetClient && TelnetClient.connected()) {
@@ -316,9 +327,6 @@ void NetworkManager::publishDiscoveryConfigs() {
 }
 
 void NetworkManager::publishState(const InverterData &data) {
-  if (!MqttClient.connected())
-    return;
-
   JsonDocument doc;
   doc["pv1_power"] = data.pv1Power;
   doc["pv2_power"] = data.pv2Power;
@@ -396,9 +404,11 @@ void NetworkManager::publishState(const InverterData &data) {
 
   doc["modbus_failed_blocks"] = data.modbusFailedBlocks;
 
-  char jsonBuffer[2048];
-  serializeJson(doc, jsonBuffer);
-  if (MqttClient.publish(MQTT_STATE_TOPIC, jsonBuffer)) {
+  // Cached for the web dashboard even when MQTT is down
+  serializeJson(doc, stateJson);
+  stateJsonMs = millis();
+
+  if (MqttClient.connected() && MqttClient.publish(MQTT_STATE_TOPIC, stateJson)) {
     lastSuccessfulPublishMs = millis();
   }
 }

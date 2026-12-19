@@ -1,0 +1,196 @@
+#pragma once
+#include <Arduino.h>
+
+// Dashboard page served at "/". Polls /api/state once per second.
+static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deye Hub</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1c1e21; --muted: #6b7280;
+    --border: #e3e5e8; --accent: #2563eb;
+    --pv: #d97706; --bat: #059669; --load: #7c3aed; --buy: #dc2626; --sell: #0891b2;
+    --ok: #16a34a; --bad: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111315; --card: #1b1e21; --text: #e8eaed; --muted: #9aa0a6;
+      --border: #2c3035; --accent: #60a5fa;
+      --pv: #fbbf24; --bat: #34d399; --load: #a78bfa; --buy: #f87171; --sell: #22d3ee;
+      --ok: #4ade80; --bad: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px; max-width: 900px; margin: 0 auto;
+  }
+  h1 { font-size: 1.15rem; margin: 0; font-weight: 600; }
+  .status { font-size: .85rem; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); }
+  .dot.bad { background: var(--bad); }
+  nav { display: flex; gap: 6px; max-width: 900px; margin: 0 auto; padding: 0 18px; }
+  nav button {
+    flex: 1; padding: 10px; border: 1px solid var(--border); background: var(--card);
+    color: var(--text); font-size: .95rem; border-radius: 10px; cursor: pointer;
+  }
+  nav button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px 18px 28px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 16px; border-top: 4px solid var(--c, var(--border));
+  }
+  .label { font-size: .85rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .value { font-size: 2.1rem; font-weight: 650; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .unit { font-size: 1rem; color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .sub { font-size: .85rem; color: var(--muted); margin-top: 6px; min-height: 1.2em; }
+  .stale .value { opacity: .45; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Deye Hub</h1>
+  <div class="status"><span id="dot" class="dot"></span><span id="status">Connecting…</span></div>
+</header>
+<nav>
+  <button id="tab-power" class="active" onclick="show('power')">Power</button>
+  <button id="tab-energy" onclick="show('energy')">Energy Today</button>
+</nav>
+<main id="main">
+  <section id="power" class="grid">
+    <div class="card" style="--c: var(--pv)">
+      <div class="label">PV</div>
+      <div class="value"><span id="pv">–</span><span class="unit" id="pv-u">W</span></div>
+      <div class="sub" id="pv-sub"></div>
+    </div>
+    <div class="card" style="--c: var(--bat)">
+      <div class="label">Battery</div>
+      <div class="value"><span id="soc">–</span><span class="unit">%</span></div>
+      <div class="sub" id="bat-sub"></div>
+    </div>
+    <div class="card" style="--c: var(--load)">
+      <div class="label">Load</div>
+      <div class="value"><span id="load">–</span><span class="unit" id="load-u">W</span></div>
+      <div class="sub"></div>
+    </div>
+    <div class="card" style="--c: var(--buy)">
+      <div class="label">Buying</div>
+      <div class="value"><span id="buy">–</span><span class="unit" id="buy-u">W</span></div>
+      <div class="sub"></div>
+    </div>
+    <div class="card" style="--c: var(--sell)">
+      <div class="label">Selling</div>
+      <div class="value"><span id="sell">–</span><span class="unit" id="sell-u">W</span></div>
+      <div class="sub"></div>
+    </div>
+  </section>
+  <section id="energy" class="grid hidden">
+    <div class="card" style="--c: var(--pv)">
+      <div class="label">Produced</div>
+      <div class="value"><span id="e-prod">–</span><span class="unit">kWh</span></div>
+    </div>
+    <div class="card" style="--c: var(--load)">
+      <div class="label">Consumed</div>
+      <div class="value"><span id="e-load">–</span><span class="unit">kWh</span></div>
+    </div>
+    <div class="card" style="--c: var(--bat)">
+      <div class="label">Battery charged</div>
+      <div class="value"><span id="e-chg">–</span><span class="unit">kWh</span></div>
+    </div>
+    <div class="card" style="--c: var(--bat)">
+      <div class="label">Battery discharged</div>
+      <div class="value"><span id="e-dis">–</span><span class="unit">kWh</span></div>
+    </div>
+    <div class="card" style="--c: var(--buy)">
+      <div class="label">Bought</div>
+      <div class="value"><span id="e-buy">–</span><span class="unit">kWh</span></div>
+    </div>
+    <div class="card" style="--c: var(--sell)">
+      <div class="label">Sold</div>
+      <div class="value"><span id="e-sell">–</span><span class="unit">kWh</span></div>
+    </div>
+  </section>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const STALE_MS = 30000;
+
+  function show(tab) {
+    for (const t of ['power', 'energy']) {
+      $(t).classList.toggle('hidden', t !== tab);
+      $('tab-' + t).classList.toggle('active', t === tab);
+    }
+    location.hash = tab;
+  }
+  if (location.hash === '#energy') show('energy');
+
+  // Watts: below 1 kW as W, otherwise kW with 2 decimals
+  function power(id, w) {
+    w = Math.round(Number(w));
+    if (Math.abs(w) < 1000) { $(id).textContent = w; $(id + '-u').textContent = 'W'; }
+    else { $(id).textContent = (w / 1000).toFixed(2); $(id + '-u').textContent = 'kW'; }
+  }
+  const kwh = (id, v) => { $(id).textContent = Number(v).toFixed(1); };
+
+  function setStatus(ok, text) {
+    $('dot').className = 'dot ' + (ok ? 'ok' : 'bad');
+    $('status').textContent = text;
+    $('main').classList.toggle('stale', !ok);
+  }
+
+  function render(r) {
+    const s = r.state;
+    if (!s) { setStatus(false, 'Waiting for inverter data…'); return; }
+
+    power('pv', s.solar_power);
+    $('pv-sub').textContent = `PV1 ${s.pv1_power} W · PV2 ${s.pv2_power} W`;
+
+    $('soc').textContent = s.battery_soc;
+    const bp = Number(s.battery_power);   // > 0 discharging, < 0 charging
+    $('bat-sub').textContent =
+      bp > 0 ? `Discharging ${bp} W` : bp < 0 ? `Charging ${-bp} W` : 'Idle';
+
+    power('load', s.total_load_power);
+    const g = Number(s.total_grid_power); // > 0 buying, < 0 selling
+    power('buy', Math.max(g, 0));
+    power('sell', Math.max(-g, 0));
+
+    kwh('e-prod', s.daily_production);
+    kwh('e-load', s.daily_load_consumption);
+    kwh('e-chg', s.daily_battery_charge);
+    kwh('e-dis', s.daily_battery_discharge);
+    kwh('e-buy', s.daily_energy_bought);
+    kwh('e-sell', s.daily_energy_sold);
+
+    const age = Math.round(r.age_ms / 1000);
+    if (!r.online || r.age_ms > STALE_MS) setStatus(false, `Inverter offline · last data ${age}s ago`);
+    else setStatus(true, `Online · updated ${age}s ago`);
+  }
+
+  async function poll() {
+    try {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 4000);
+      const res = await fetch('/api/state', { cache: 'no-store', signal: ctl.signal });
+      clearTimeout(t);
+      render(await res.json());
+    } catch (e) {
+      setStatus(false, 'Hub unreachable');
+    }
+    setTimeout(poll, 1000);
+  }
+  poll();
+</script>
+</body>
+</html>
+)HTML";
