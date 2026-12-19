@@ -1,0 +1,128 @@
+# deye_esp32c3
+
+ESP32-C3 firmware that reads a **Deye three-phase hybrid inverter** over
+Modbus RTU (RS485) and publishes the data to **MQTT / Home Assistant**. It also
+serves a small live **web dashboard**.
+
+Tested with a Deye SUN-15K-SG05LP3-EU-SM2. The register map follows the Deye
+SG04LP3 / SG05LP3 family (three-phase, low-voltage battery, 2 MPPT); other
+Deye families (single-phase, high-voltage, string inverters) use different
+registers and are not supported as-is.
+
+## Features
+
+- Polls the inverter once per second: PV, battery, grid, load, inverter
+  phases, temperatures, daily/total energies, TOU settings
+- MQTT state JSON plus Home Assistant MQTT discovery (sensors appear
+  automatically), with an availability topic and LWT
+- Web dashboard at `http://<ip>/`: live power (PV, battery SOC, load,
+  buying, selling) and today's energy
+- WiFi managed by [LsuWifi](https://github.com/lsuciu70/lsu-esp32-wifi):
+  saved networks, optional static IP, fallback access point with a setup page
+- OTA updates, logs over Telnet
+
+## Hardware
+
+- ESP32-C3 board (built for `esp32-c3-devkitm-1`)
+- RS485 transceiver module, ideally a **3.3 V** one (MAX3485 / SP3485)
+
+### Wiring
+
+| ESP32-C3 | RS485 module | Purpose |
+| --- | --- | --- |
+| GPIO 7 (TX) | DI | data to the inverter |
+| GPIO 6 (RX) | RO | data from the inverter |
+| GPIO 5 | DE + RE (tied together) | direction: HIGH = transmit, LOW = receive |
+| GND | GND | common ground |
+| 3V3 | VCC | module power |
+
+The module's **A / B** terminals go to the inverter's RS485 / Modbus port.
+
+- The ESP32-C3 GPIOs are **not 5 V tolerant**. A classic MAX485 powered from
+  5 V drives 5 V on RO into GPIO 6; use a 3.3 V transceiver, or power the
+  MAX485 from 3V3.
+- The inverter port is usually an RJ45. Which pins carry A and B depends on
+  the model and port: check the inverter manual. Swapped A/B does no damage;
+  the inverter just does not answer.
+- Avoid GPIO 2, 8 and 9 (strapping pins) if you move the signals.
+
+Pins are defined in [`include/config.h`](include/config.h). Modbus settings
+(slave ID 1, 9600 baud 8N1, poll interval) are in
+[`include/config_modbus.h`](include/config_modbus.h).
+
+## Building
+
+Requires [PlatformIO](https://platformio.org/).
+
+The LsuWifi library comes from a **private** GitHub repo over SSH
+(`lib_deps` in [`platformio.ini`](platformio.ini)), so the build machine needs
+read access to `lsuciu70/lsu-esp32-wifi` and a GitHub SSH key.
+
+```sh
+pio run
+```
+
+## First setup
+
+1. **Configure** [`include/config.h`](include/config.h) for your network:
+   - `MQTT_SERVER`, `MQTT_PORT`, `MQTT_USER`, `MQTT_PASSWORD`
+   - `MQTT_STATE_TOPIC`, `MQTT_AVAILABILITY_TOPIC` (if needed)
+   - `OTA_HOSTNAME`
+2. **Flash over USB** the first time: `platformio.ini` uploads over OTA, so
+   comment out `upload_protocol` and `upload_port` there, then:
+   ```sh
+   pio run -t upload
+   ```
+   Restore both lines (with the board's IP, step 5) for later OTA updates.
+3. **Set up WiFi.** With no saved network the board starts its own access
+   point:
+   - connect a phone to `lsu-esp32`, password `12345678`
+   - open `http://10.10.10.10/wifi`, add your network, press **Restart**
+4. The board joins your network. Find its IP in the router (hostname
+   `lsuwifi-XXXX`) or on the `/wifi` page / serial log. A DHCP reservation
+   (MAC shown on `/wifi`) or a static IP set on `/wifi` keeps it fixed.
+5. Set `upload_port` in `platformio.ini` to that IP (with
+   `upload_protocol = espota`) for OTA updates.
+
+WiFi settings are stored in NVS and survive firmware updates.
+`pio run -t erase` wipes them.
+
+## Usage
+
+| What | Where |
+| --- | --- |
+| Dashboard | `http://<ip>/` |
+| State as JSON | `http://<ip>/api/state` |
+| WiFi setup | `http://<ip>/wifi` |
+| Logs | `telnet <ip>` (port 23), or the USB serial monitor at 115200 |
+| OTA update | `pio run -t upload` (uses `upload_port`) |
+
+In AP mode the dashboard and OTA work at `10.10.10.10`; MQTT is paused.
+
+### Home Assistant
+
+With the MQTT integration enabled in Home Assistant, the sensors are created
+automatically (discovery prefix `homeassistant`) under the device
+**Deye Inverter Bridge**. They become unavailable when the inverter stops
+answering for 30 s or the board drops off MQTT.
+
+### Watchdog
+
+If no MQTT state is published for 15 minutes while connected to WiFi, the
+board reboots. The watchdog is paused in AP mode.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `src/main.cpp` | Poll loop: Modbus read, then publish |
+| `src/ModbusEngine.cpp` | Register blocks and value decoding |
+| `src/NetworkManager.cpp` | WiFi (LsuWifi), MQTT, discovery, OTA, Telnet |
+| `src/WebUi.cpp`, `include/web_page.h` | Dashboard page and `/api/state` |
+| `include/config.h` | Pins, MQTT, hostname |
+| `include/config_modbus.h` | Modbus register addresses |
+| `config/deye_sg04lp3.yaml` | Reference register definitions (scales, rules) for the SG04LP3 family |
+
+## License
+
+MIT, see [LICENSE](LICENSE).
