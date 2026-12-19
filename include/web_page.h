@@ -55,7 +55,17 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   .value { font-size: 2.1rem; font-weight: 650; margin-top: 6px; font-variant-numeric: tabular-nums; }
   .unit { font-size: 1rem; color: var(--muted); font-weight: 500; margin-left: 4px; }
   .sub { font-size: .85rem; color: var(--muted); margin-top: 6px; min-height: 1.2em; }
-  .stale .value { opacity: .45; }
+  .table-card { margin-top: 12px; padding: 12px 16px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 4px; text-align: right; border-bottom: 1px solid var(--border); }
+  th { font-size: .8rem; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
+  th:first-child, td:first-child { text-align: left; }
+  td { font-size: 1.05rem; }
+  td:first-child { font-size: .9rem; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  td .unit { font-size: .8rem; margin-left: 3px; }
+  .note { font-size: .8rem; color: var(--muted); margin-top: 8px; }
+  .stale .value, .stale td { opacity: .45; }
   .hidden { display: none; }
 </style>
 </head>
@@ -67,9 +77,11 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <nav>
   <button id="tab-power" class="active" onclick="show('power')">Power</button>
   <button id="tab-energy" onclick="show('energy')">Energy Today</button>
+  <button id="tab-phases" onclick="show('phases')">Phases</button>
 </nav>
 <main id="main">
-  <section id="power" class="grid">
+  <section id="power">
+   <div class="grid">
     <div class="card" style="--c: var(--pv)">
       <div class="label">PV</div>
       <div class="value"><span id="pv">–</span><span class="unit" id="pv-u">W</span></div>
@@ -95,6 +107,12 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
       <div class="value"><span id="sell">–</span><span class="unit" id="sell-u">W</span></div>
       <div class="sub"></div>
     </div>
+   </div>
+   <div class="card table-card">
+     <div class="label">Per phase</div>
+     <table id="power-table"></table>
+     <div class="note">Grid: + buying, &minus; selling</div>
+   </div>
   </section>
   <section id="energy" class="grid hidden">
     <div class="card" style="--c: var(--pv)">
@@ -122,19 +140,63 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
       <div class="value"><span id="e-sell">–</span><span class="unit">kWh</span></div>
     </div>
   </section>
+  <section id="phases" class="hidden">
+   <div class="card table-card">
+     <table id="phases-table"></table>
+   </div>
+  </section>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
   const STALE_MS = 30000;
 
   function show(tab) {
-    for (const t of ['power', 'energy']) {
+    for (const t of ['power', 'energy', 'phases']) {
       $(t).classList.toggle('hidden', t !== tab);
       $('tab-' + t).classList.toggle('active', t === tab);
     }
     location.hash = tab;
   }
-  if (location.hash === '#energy') show('energy');
+  if (['#energy', '#phases'].includes(location.hash)) show(location.hash.slice(1));
+
+  // Per-phase tables: [label, state key with % for the phase, unit, decimals, show "+"]
+  const POWER_ROWS = [
+    ['Grid', 'external_ct_l%_power', 'W', 0, true],
+    ['Load', 'load_l%_power', 'W', 0, false],
+    ['Inverter', 'inverter_l%_power', 'W', 0, false],
+  ];
+  const PHASE_ROWS = [
+    ['Grid voltage', 'grid_voltage_l%', 'V', 1, false],
+    ['Load voltage', 'load_voltage_l%', 'V', 1, false],
+    ['Inverter current', 'current_l%', 'A', 2, false],
+  ];
+  // unitInLabel: "Grid voltage (V)" instead of a unit after every value
+  function buildTable(id, rows, unitInLabel) {
+    let h = '<tr><th></th><th>L1</th><th>L2</th><th>L3</th></tr>';
+    rows.forEach((r, i) => {
+      const lbl = unitInLabel ? ` (<span id="${id}-${i}-u">${r[2]}</span>)` : '';
+      h += `<tr><td>${r[0]}${lbl}</td>`;
+      const unit = unitInLabel ? '' : `<span class="unit">${r[2]}</span>`;
+      for (const ph of [1, 2, 3]) h += `<td><span id="${id}-${i}-${ph}">–</span>${unit}</td>`;
+      h += '</tr>';
+    });
+    $(id).innerHTML = h;
+  }
+  // W rows switch as a whole to kW (2 decimals) when any phase reaches 1 kW
+  function fillTable(id, rows, s) {
+    rows.forEach((r, i) => {
+      const vals = [1, 2, 3].map((ph) => Number(s[r[1].replace('%', ph)]));
+      const kw = r[2] === 'W' && vals.some((v) => Math.abs(v) >= 1000);
+      const unit = $(`${id}-${i}-u`);
+      if (unit) unit.textContent = kw ? 'kW' : r[2];
+      vals.forEach((v, k) => {
+        const txt = kw ? (v / 1000).toFixed(2) : v.toFixed(r[3]);
+        $(`${id}-${i}-${k + 1}`).textContent = (r[4] && Number(txt) > 0 ? '+' : '') + txt;
+      });
+    });
+  }
+  buildTable('power-table', POWER_ROWS, true);
+  buildTable('phases-table', PHASE_ROWS, true);
 
   // Watts: below 1 kW as W, otherwise kW with 2 decimals
   function power(id, w) {
@@ -166,6 +228,8 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     const g = Number(s.total_grid_power); // > 0 buying, < 0 selling
     power('buy', Math.max(g, 0));
     power('sell', Math.max(-g, 0));
+    fillTable('power-table', POWER_ROWS, s);
+    fillTable('phases-table', PHASE_ROWS, s);
 
     kwh('e-prod', s.daily_production);
     kwh('e-load', s.daily_load_consumption);
