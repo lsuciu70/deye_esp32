@@ -4,6 +4,7 @@
 #include "config.h"
 #include <ArduinoJson.h>
 #include <ArduinoOTA.h>
+#include <LsuWifi.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
 
@@ -13,7 +14,6 @@ WiFiClient TelnetClient;
 WiFiClient WifiMqttClient;
 PubSubClient MqttClient(WifiMqttClient);
 
-bool otaStarted = false;
 bool inverterOnline = false;
 unsigned long lastAvailabilityMs = 0;
 
@@ -29,10 +29,15 @@ constexpr unsigned long MQTT_PUBLISH_WATCHDOG_TIMEOUT_MS = 15UL * 60UL * 1000UL;
 constexpr unsigned long MQTT_PUBLISH_WATCHDOG_REBOOT_DELAY_MS = 1000UL;
 
 void NetworkManager::begin() {
-  WiFi.mode(WIFI_STA);
+  // Connects to a saved network or starts its own AP; owns the web server
+  LsuWifi.setAppLink("/", "Dashboard");
+  LsuWifi.begin();
   WiFi.setSleep(false);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+  // OTA works on the external network and in AP mode (upload to 10.10.10.10)
+  ArduinoOTA.setHostname(OTA_HOSTNAME);
+  ArduinoOTA.begin();
+  Logger::logPrintln("[SYSTEM] OTA Ready on " + LsuWifi.ip().toString());
 
   TelnetServer.begin();
   TelnetServer.setNoDelay(true);
@@ -44,6 +49,12 @@ void NetworkManager::begin() {
 }
 
 void NetworkManager::loop() {
+  LsuWifi.loop();
+
+  // The publish watchdog only runs while on an external network: in AP mode
+  // there is no MQTT, and a reboot would drop a phone that is configuring.
+  if (!LsuWifi.isConnected())
+    lastSuccessfulPublishMs = millis();
   if (millis() - lastSuccessfulPublishMs >= MQTT_PUBLISH_WATCHDOG_TIMEOUT_MS) {
     Logger::logPrintln(
         "[ERROR] MQTT telemetry publish watchdog expired: no successful "
@@ -52,21 +63,12 @@ void NetworkManager::loop() {
     ESP.restart();
   }
 
-  // 1. Gestiune Telnet Terminal
+  // 1. Gestiune Telnet Terminal & OTA
   handleTelnetClient();
-  WebUi::handle();
+  ArduinoOTA.handle();
 
-  // 2. Gestiune asincronă WiFi & OTA Guard
-  if (WiFi.status() == WL_CONNECTED) {
-    if (!otaStarted) {
-      ArduinoOTA.setHostname(OTA_HOSTNAME);
-      ArduinoOTA.begin();
-      otaStarted = true;
-      Logger::logPrintln("\n[SYSTEM] WiFi Connected. OTA Ready.");
-    }
-    ArduinoOTA.handle();
-
-    // 3. Gestiune asincronă MQTT connection
+  // 2. MQTT, only on an external network
+  if (LsuWifi.isConnected()) {
     if (!MqttClient.connected()) {
       if (millis() - lastMqttRetry >= 5000) {
         lastMqttRetry = millis();
@@ -89,8 +91,6 @@ void NetworkManager::loop() {
       if (millis() - lastAvailabilityMs >= AVAILABILITY_REPUBLISH_MS)
         publishAvailability();
     }
-  } else {
-    otaStarted = false;
   }
 }
 
@@ -110,11 +110,11 @@ void NetworkManager::handleTelnetClient() {
 
 void NetworkManager::service() {
   handleTelnetClient();
-  WebUi::handle();
-  if (WiFi.status() != WL_CONNECTED)
+  // Only the HTTP part: LsuWifi.loop() may block for seconds while rescanning
+  LsuWifi.server().handleClient();
+  ArduinoOTA.handle();
+  if (!LsuWifi.isConnected())
     return;
-  if (otaStarted)
-    ArduinoOTA.handle();
   if (MqttClient.connected())
     MqttClient.loop();
 }

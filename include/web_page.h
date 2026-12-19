@@ -33,6 +33,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     padding: 14px 18px; max-width: 900px; margin: 0 auto;
   }
   h1 { font-size: 1.15rem; margin: 0; font-weight: 600; }
+  .setup { font-size: .8rem; font-weight: 400; color: var(--accent); margin-left: 10px; text-decoration: none; }
   .status { font-size: .85rem; color: var(--muted); display: flex; align-items: center; gap: 8px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
   .dot.ok { background: var(--ok); }
@@ -59,7 +60,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <h1>Deye Hub</h1>
+  <h1>Deye Hub <a class="setup" href="/wifi">WiFi setup</a></h1>
   <div class="status"><span id="dot" class="dot"></span><span id="status">Connecting…</span></div>
 </header>
 <nav>

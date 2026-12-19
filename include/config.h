@@ -13,8 +13,7 @@
 // ============================================================================
 // NETWORK CONFIGURATION
 // ============================================================================
-const char *const WIFI_SSID = "cls-router";
-const char *const WIFI_PASSWORD = "***REMOVED***";
+// WiFi networks are managed by LsuWifi (web UI at /wifi, stored in NVS).
 
 #define TELNET_PORT 23
 #define OTA_HOSTNAME "deye-esp32c3-hub"

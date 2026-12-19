@@ -1,9 +1,10 @@
 #include "WebUi.h"
 #include "NetworkManager.h"
 #include "web_page.h"
-#include <WebServer.h>
+#include <LsuWifi.h>
 
-WebServer HttpServer(80);
+// Shared with LsuWifi, which owns /wifi and the server itself
+#define HttpServer LsuWifi.server()
 
 static void handleRoot() {
   HttpServer.sendHeader("Cache-Control", "no-cache");
@@ -29,8 +30,4 @@ static void handleState() {
 void WebUi::begin() {
   HttpServer.on("/", HTTP_GET, handleRoot);
   HttpServer.on("/api/state", HTTP_GET, handleState);
-  HttpServer.onNotFound([]() { HttpServer.send(404, "text/plain", "Not found"); });
-  HttpServer.begin();
 }
-
-void WebUi::handle() { HttpServer.handleClient(); }
