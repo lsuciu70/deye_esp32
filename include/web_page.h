@@ -1,4 +1,5 @@
 #pragma once
+#include "config.h"
 #include <Arduino.h>
 
 // Dashboard page served at "/". Polls /api/state once per second.
@@ -60,7 +61,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <h1>Deye Hub <a class="setup" href="/wifi">WiFi setup</a></h1>
+  <h1>Deye Hub <a class="setup" href="/wifi">WiFi setup</a><a class="setup" href="/mqtt">MQTT setup</a></h1>
   <div class="status"><span id="dot" class="dot"></span><span id="status">Connecting…</span></div>
 </header>
 <nav>
@@ -174,8 +175,9 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     kwh('e-sell', s.daily_energy_sold);
 
     const age = Math.round(r.age_ms / 1000);
-    if (!r.online || r.age_ms > STALE_MS) setStatus(false, `Inverter offline · last data ${age}s ago`);
-    else setStatus(true, `Online · updated ${age}s ago`);
+    const mqtt = ` · MQTT ${r.mqtt}`;
+    if (!r.online || r.age_ms > STALE_MS) setStatus(false, `Inverter offline · last data ${age}s ago${mqtt}`);
+    else setStatus(true, `Online · updated ${age}s ago${mqtt}`);
   }
 
   async function poll() {
@@ -192,6 +194,55 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   }
   poll();
 </script>
+</body>
+</html>
+)HTML";
+
+// MQTT settings page (/mqtt): static head and tail around the generated form.
+static const char MQTT_PAGE_HEAD[] PROGMEM = R"HTML(<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deye Hub - MQTT</title>
+<style>
+  :root { --bg: #f4f5f7; --card: #fff; --text: #1c1e21; --muted: #6b7280;
+          --border: #e3e5e8; --accent: #2563eb; --ok: #16a34a; --bad: #dc2626; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111315; --card: #1b1e21; --text: #e8eaed; --muted: #9aa0a6;
+            --border: #2c3035; --accent: #60a5fa; --ok: #4ade80; --bad: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; padding: 18px; }
+  h1 { font-size: 1.15rem; font-weight: 600; margin: 0 0 4px; }
+  nav a { color: var(--accent); text-decoration: none; font-size: .9rem; margin-right: 12px; }
+  .state { color: var(--muted); font-size: .9rem; }
+  .msg { padding: 8px 12px; border-radius: 8px; border: 1px solid; font-size: .9rem; }
+  .msg.ok { color: var(--ok); } .msg.err { color: var(--bad); }
+  form { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+  label { display: block; font-size: .9rem; margin-bottom: 12px; }
+  small { color: var(--muted); }
+  input:not([type=checkbox]) { display: block; width: 100%; margin-top: 4px; padding: 8px;
+          font-size: 1rem; border: 1px solid var(--border); border-radius: 8px;
+          background: var(--bg); color: var(--text); }
+  .check { display: flex; align-items: center; gap: 8px; }
+  button { width: 100%; padding: 10px; font-size: 1rem; border: 0; border-radius: 10px;
+           background: var(--accent); color: #fff; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+<nav><a href="/">&larr; Dashboard</a><a href="/wifi">WiFi setup</a></nav>
+<h1>MQTT broker</h1>
+)HTML";
+
+static const char MQTT_PAGE_TAIL[] PROGMEM =
+    "\n<p class=\"state\">Changes apply immediately. Topics: " MQTT_STATE_TOPIC
+    ", " MQTT_AVAILABILITY_TOPIC
+    "; Home Assistant discovery prefix: homeassistant.</p>" R"HTML(
+</main>
 </body>
 </html>
 )HTML";

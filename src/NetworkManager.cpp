@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <ArduinoOTA.h>
 #include <LsuWifi.h>
+#include <Preferences.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
 
@@ -21,6 +22,14 @@ unsigned long lastAvailabilityMs = 0;
 constexpr unsigned long AVAILABILITY_REPUBLISH_MS = 60UL * 1000UL;
 unsigned long lastMqttRetry = 0;
 unsigned long lastSuccessfulPublishMs = 0;
+
+// Broker settings (NVS namespace "deyehub"); PubSubClient keeps a pointer to
+// mqttHost, so it must stay in static storage.
+static const char *PREFS_NAMESPACE = "deyehub";
+char mqttHost[65] = "";
+uint16_t mqttPort = 1883;
+char mqttUser[65] = "";
+char mqttPass[65] = "";
 
 char stateJson[2048] = "";
 unsigned long stateJsonMs = 0;
@@ -43,7 +52,8 @@ void NetworkManager::begin() {
   TelnetServer.setNoDelay(true);
   WebUi::begin();
 
-  MqttClient.setServer(MQTT_SERVER, MQTT_PORT);
+  loadMqttSettings();
+  MqttClient.setServer(mqttHost, mqttPort);
   MqttClient.setBufferSize(2048);
   lastSuccessfulPublishMs = millis();
 }
@@ -51,9 +61,9 @@ void NetworkManager::begin() {
 void NetworkManager::loop() {
   LsuWifi.loop();
 
-  // The publish watchdog only runs while on an external network: in AP mode
-  // there is no MQTT, and a reboot would drop a phone that is configuring.
-  if (!LsuWifi.isConnected())
+  // The publish watchdog only runs while on an external network with MQTT
+  // configured: in AP mode a reboot would drop a phone that is configuring.
+  if (!LsuWifi.isConnected() || !mqttHost[0])
     lastSuccessfulPublishMs = millis();
   if (millis() - lastSuccessfulPublishMs >= MQTT_PUBLISH_WATCHDOG_TIMEOUT_MS) {
     Logger::logPrintln(
@@ -67,8 +77,8 @@ void NetworkManager::loop() {
   handleTelnetClient();
   ArduinoOTA.handle();
 
-  // 2. MQTT, only on an external network
-  if (LsuWifi.isConnected()) {
+  // 2. MQTT, only on an external network and with a broker configured
+  if (LsuWifi.isConnected() && mqttHost[0]) {
     if (!MqttClient.connected()) {
       if (millis() - lastMqttRetry >= 5000) {
         lastMqttRetry = millis();
@@ -77,7 +87,8 @@ void NetworkManager::loop() {
         // LWT) at connect time, before we publish "online" below.
         const char *clientId = OTA_HOSTNAME;
         // LWT: broker marks every sensor unavailable if the hub drops off
-        if (MqttClient.connect(clientId, MQTT_USER, MQTT_PASSWORD,
+        if (MqttClient.connect(clientId, mqttUser[0] ? mqttUser : nullptr,
+                               mqttUser[0] ? mqttPass : nullptr,
                                MQTT_AVAILABILITY_TOPIC, 0, true, "offline")) {
           Logger::logPrintln(" SUCCESS.");
           publishDiscoveryConfigs();
@@ -92,6 +103,67 @@ void NetworkManager::loop() {
         publishAvailability();
     }
   }
+}
+
+void NetworkManager::loadMqttSettings() {
+  Preferences p;
+  p.begin(PREFS_NAMESPACE, false); // read-write so a fresh board creates it
+  // isKey() first: getString() on a missing key logs an error in the core
+  if (p.isKey("mqtt_host"))
+    p.getString("mqtt_host", mqttHost, sizeof(mqttHost));
+  mqttPort = p.getUShort("mqtt_port", 1883);
+  if (p.isKey("mqtt_user"))
+    p.getString("mqtt_user", mqttUser, sizeof(mqttUser));
+  if (p.isKey("mqtt_pass"))
+    p.getString("mqtt_pass", mqttPass, sizeof(mqttPass));
+  p.end();
+  if (mqttHost[0])
+    Logger::logPrintln("[MQTT] Broker " + String(mqttHost) + ":" +
+                       String(mqttPort));
+  else
+    Logger::logPrintln("[MQTT] No broker configured, MQTT disabled.");
+}
+
+MqttSettings NetworkManager::mqttSettings() {
+  return {mqttHost, mqttPort, mqttUser, mqttPass[0] != 0};
+}
+
+void NetworkManager::setMqttSettings(const String &host, uint16_t port,
+                                     const String &user,
+                                     const String *password) {
+  // Leave the old broker cleanly: a clean disconnect does not fire the LWT,
+  // so mark the sensors unavailable there first.
+  if (MqttClient.connected()) {
+    MqttClient.publish(MQTT_AVAILABILITY_TOPIC, "offline", true);
+    MqttClient.disconnect();
+  }
+
+  strlcpy(mqttHost, host.c_str(), sizeof(mqttHost));
+  mqttPort = port;
+  strlcpy(mqttUser, user.c_str(), sizeof(mqttUser));
+  if (password)
+    strlcpy(mqttPass, password->c_str(), sizeof(mqttPass));
+
+  Preferences p;
+  p.begin(PREFS_NAMESPACE, false);
+  p.putString("mqtt_host", mqttHost);
+  p.putUShort("mqtt_port", mqttPort);
+  p.putString("mqtt_user", mqttUser);
+  p.putString("mqtt_pass", mqttPass);
+  p.end();
+
+  MqttClient.setServer(mqttHost, mqttPort);
+  lastMqttRetry = millis() - 5000; // connect on the next loop
+  lastSuccessfulPublishMs = millis();
+  Logger::logPrintln(mqttHost[0] ? "[MQTT] Settings saved, broker " +
+                                       String(mqttHost) + ":" + String(mqttPort)
+                                 : String("[MQTT] Settings saved, MQTT disabled."));
+}
+
+const char *NetworkManager::mqttStatus() {
+  if (!mqttHost[0])
+    return "disabled";
+  return MqttClient.connected() ? "connected" : "disconnected";
 }
 
 void NetworkManager::handleTelnetClient() {

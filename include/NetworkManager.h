@@ -1,6 +1,13 @@
 #pragma once
 #include "InverterData.h"
 
+struct MqttSettings {
+  String host; // empty = MQTT disabled
+  uint16_t port;
+  String user;
+  bool hasPassword;
+};
+
 class NetworkManager {
 public:
   static void begin();
@@ -18,8 +25,18 @@ public:
   static const char *lastStateJson();
   static unsigned long lastStateMs();
 
+  // Broker settings, persisted in NVS. setMqttSettings() applies them at
+  // once: it marks the hub offline on the old broker, disconnects, and the
+  // loop reconnects to the new one. password == nullptr keeps the saved one.
+  static MqttSettings mqttSettings();
+  static void setMqttSettings(const String &host, uint16_t port,
+                              const String &user, const String *password);
+  // "disabled", "connected" or "disconnected"
+  static const char *mqttStatus();
+
 private:
   static void publishDiscoveryConfigs();
+  static void loadMqttSettings();
   static void publishAvailability();
   static void handleTelnetClient();
   static void

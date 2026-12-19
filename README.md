@@ -14,7 +14,8 @@ registers and are not supported as-is.
 - Polls the inverter once per second: PV, battery, grid, load, inverter
   phases, temperatures, daily/total energies, TOU settings
 - MQTT state JSON plus Home Assistant MQTT discovery (sensors appear
-  automatically), with an availability topic and LWT
+  automatically), with an availability topic and LWT; broker set on a web
+  page, nothing is sent until one is configured
 - Web dashboard at `http://<ip>/`: live power (PV, battery SOC, load,
   buying, selling) and today's energy
 - WiFi managed by [LsuWifi](https://github.com/lsuciu70/lsu-esp32-wifi):
@@ -64,10 +65,9 @@ pio run
 
 ## First setup
 
-1. **Configure** [`include/config.h`](include/config.h) for your network:
-   - `MQTT_SERVER`, `MQTT_PORT`, `MQTT_USER`, `MQTT_PASSWORD`
-   - `MQTT_STATE_TOPIC`, `MQTT_AVAILABILITY_TOPIC` (if needed)
-   - `OTA_HOSTNAME`
+1. **Optional:** adjust [`include/config.h`](include/config.h):
+   `MQTT_STATE_TOPIC`, `MQTT_AVAILABILITY_TOPIC` (only if several hubs share
+   one broker), `OTA_HOSTNAME`.
 2. **Flash over USB** the first time: `platformio.ini` uploads over OTA, so
    comment out `upload_protocol` and `upload_port` there, then:
    ```sh
@@ -81,10 +81,13 @@ pio run
 4. The board joins your network. Find its IP in the router (hostname
    `lsuwifi-XXXX`) or on the `/wifi` page / serial log. A DHCP reservation
    (MAC shown on `/wifi`) or a static IP set on `/wifi` keeps it fixed.
-5. Set `upload_port` in `platformio.ini` to that IP (with
+5. **Set up MQTT** at `http://<ip>/mqtt`: broker host, port, and optional
+   user / password. Changes apply immediately. With the host empty, MQTT is
+   disabled and nothing is sent.
+6. Set `upload_port` in `platformio.ini` to that IP (with
    `upload_protocol = espota`) for OTA updates.
 
-WiFi settings are stored in NVS and survive firmware updates.
+WiFi and MQTT settings are stored in NVS and survive firmware updates.
 `pio run -t erase` wipes them.
 
 ## Usage
@@ -94,10 +97,14 @@ WiFi settings are stored in NVS and survive firmware updates.
 | Dashboard | `http://<ip>/` |
 | State as JSON | `http://<ip>/api/state` |
 | WiFi setup | `http://<ip>/wifi` |
+| MQTT setup | `http://<ip>/mqtt` |
 | Logs | `telnet <ip>` (port 23), or the USB serial monitor at 115200 |
 | OTA update | `pio run -t upload` (uses `upload_port`) |
 
 In AP mode the dashboard and OTA work at `10.10.10.10`; MQTT is paused.
+
+The web pages have no password: anyone on the same network can change the
+WiFi and MQTT settings.
 
 ### Home Assistant
 
@@ -108,8 +115,9 @@ answering for 30 s or the board drops off MQTT.
 
 ### Watchdog
 
-If no MQTT state is published for 15 minutes while connected to WiFi, the
-board reboots. The watchdog is paused in AP mode.
+If no MQTT state is published for 15 minutes while connected to WiFi with a
+broker configured, the board reboots. The watchdog is paused in AP mode and
+while MQTT is disabled.
 
 ## Project layout
 
@@ -118,8 +126,8 @@ board reboots. The watchdog is paused in AP mode.
 | `src/main.cpp` | Poll loop: Modbus read, then publish |
 | `src/ModbusEngine.cpp` | Register blocks and value decoding |
 | `src/NetworkManager.cpp` | WiFi (LsuWifi), MQTT, discovery, OTA, Telnet |
-| `src/WebUi.cpp`, `include/web_page.h` | Dashboard page and `/api/state` |
-| `include/config.h` | Pins, MQTT, hostname |
+| `src/WebUi.cpp`, `include/web_page.h` | Dashboard, `/api/state`, `/mqtt` page |
+| `include/config.h` | Pins, MQTT topics, hostname |
 | `include/config_modbus.h` | Modbus register addresses |
 | `config/deye_sg04lp3.yaml` | Reference register definitions (scales, rules) for the SG04LP3 family |
 

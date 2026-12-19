@@ -17,7 +17,9 @@ static void handleState() {
   body.reserve(strlen(state) + 64);
   body += "{\"online\":";
   body += NetworkManager::isInverterOnline() ? "true" : "false";
-  body += ",\"age_ms\":";
+  body += ",\"mqtt\":\"";
+  body += NetworkManager::mqttStatus();
+  body += "\",\"age_ms\":";
   // -1 = no complete reading since boot
   body += state[0] ? String(millis() - NetworkManager::lastStateMs()) : "-1";
   body += ",\"state\":";
@@ -27,7 +29,98 @@ static void handleState() {
   HttpServer.send(200, "application/json", body);
 }
 
+static String htmlEscape(const String &in) {
+  String out;
+  out.reserve(in.length());
+  for (char c : in) {
+    switch (c) {
+    case '&': out += "&amp;"; break;
+    case '<': out += "&lt;"; break;
+    case '>': out += "&gt;"; break;
+    case '"': out += "&quot;"; break;
+    case '\'': out += "&#39;"; break;
+    default: out += c;
+    }
+  }
+  return out;
+}
+
+static void sendMqttPage(int code, const String &message, bool error) {
+  MqttSettings s = NetworkManager::mqttSettings();
+  const char *status = NetworkManager::mqttStatus();
+  String html;
+  html.reserve(3500);
+  html += FPSTR(MQTT_PAGE_HEAD);
+  html += "<p class=\"state\">Status: <b>";
+  html += status;
+  html += "</b>";
+  if (s.host.length())
+    html += " &middot; " + htmlEscape(s.host) + ":" + String(s.port);
+  html += "</p>";
+  if (message.length())
+    html += String("<p class=\"msg ") + (error ? "err" : "ok") + "\">" +
+            htmlEscape(message) + "</p>";
+  html += "<form method=\"post\" action=\"/mqtt\">"
+          "<label>Host <small>(IP or name; empty = MQTT disabled)</small>"
+          "<input name=\"host\" maxlength=\"64\" value=\"" +
+          htmlEscape(s.host) +
+          "\"></label>"
+          "<label>Port<input name=\"port\" type=\"number\" min=\"1\" "
+          "max=\"65535\" value=\"" +
+          String(s.port) +
+          "\"></label>"
+          "<label>User <small>(optional)</small>"
+          "<input name=\"user\" maxlength=\"64\" autocomplete=\"off\" value=\"" +
+          htmlEscape(s.user) +
+          "\"></label>"
+          "<label>Password <small>(" +
+          (s.hasPassword ? "saved; leave empty to keep it" : "none saved") +
+          ")</small><input name=\"pass\" type=\"password\" maxlength=\"64\" "
+          "autocomplete=\"new-password\"></label>";
+  if (s.hasPassword)
+    html += "<label class=\"check\"><input type=\"checkbox\" name=\"clear\" "
+            "value=\"1\"> Clear saved password</label>";
+  html += "<button>Save</button></form>";
+  html += FPSTR(MQTT_PAGE_TAIL);
+  HttpServer.sendHeader("Cache-Control", "no-store");
+  HttpServer.send(code, "text/html; charset=utf-8", html);
+}
+
+static void handleMqttPage() {
+  sendMqttPage(200, HttpServer.hasArg("saved") ? "Saved." : "", false);
+}
+
+static void handleMqttSave() {
+  String host = HttpServer.arg("host");
+  host.trim();
+  String user = HttpServer.arg("user");
+  user.trim();
+  String pass = HttpServer.arg("pass");
+  long port = HttpServer.arg("port").toInt();
+
+  if (host.length() > 64 || host.indexOf(' ') >= 0)
+    return sendMqttPage(400, "Invalid host.", true);
+  if (port < 1 || port > 65535)
+    return sendMqttPage(400, "Port must be 1-65535.", true);
+  if (user.length() > 64 || pass.length() > 64)
+    return sendMqttPage(400, "User and password are limited to 64 characters.",
+                        true);
+
+  String empty;
+  const String *newPass = nullptr; // keep the saved one
+  if (HttpServer.hasArg("clear"))
+    newPass = &empty;
+  else if (pass.length())
+    newPass = &pass;
+
+  NetworkManager::setMqttSettings(host, (uint16_t)port, user, newPass);
+  HttpServer.sendHeader("Location", "/mqtt?saved=1");
+  HttpServer.send(303);
+}
+
 void WebUi::begin() {
   HttpServer.on("/", HTTP_GET, handleRoot);
   HttpServer.on("/api/state", HTTP_GET, handleState);
+  HttpServer.on("/mqtt", HTTP_GET, handleMqttPage);
+  HttpServer.on("/mqtt", HTTP_POST, handleMqttSave);
 }

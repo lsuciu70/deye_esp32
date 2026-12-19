@@ -3,7 +3,8 @@
 // Minimal read-only web dashboard, registered on LsuWifi's web server
 // (port 80; LsuWifi serves the WiFi setup page at /wifi).
 //   GET /           -> HTML page (Power / Energy Today tabs)
-//   GET /api/state  -> {"online":bool,"age_ms":n,"state":{...MQTT state...}}
+//   GET /api/state  -> {"online":bool,"mqtt":"...","age_ms":n,"state":{...}}
+//   GET/POST /mqtt  -> MQTT broker settings form
 class WebUi {
 public:
   // Call after LsuWifi.begin()

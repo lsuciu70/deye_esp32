@@ -20,15 +20,10 @@
 // #define OTA_PASSWORD  "admin_password" // Uncomment if security is needed
 
 // ============================================================================
-// MQTT BROKER CONFIGURATION (192.168.100.60:1883)
+// MQTT
 // ============================================================================
-const char *const MQTT_SERVER = "192.168.100.60";
-#define MQTT_PORT 1883
-
-// Deoarece nu ai utilizator și parolă, le definim ca stringuri goale ""
-const char *const MQTT_USER = "";
-const char *const MQTT_PASSWORD = "";
-
+// Broker host/port/user/password are set on the /mqtt web page (stored in
+// NVS). With no host configured, nothing is sent.
 #define MQTT_STATE_TOPIC "deye_hub/solar/state"
 #define MQTT_AVAILABILITY_TOPIC "deye_hub/solar/availability"
 
