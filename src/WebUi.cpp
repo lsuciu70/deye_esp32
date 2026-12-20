@@ -80,14 +80,47 @@ static void sendMqttPage(int code, const String &message, bool error) {
   if (s.hasPassword)
     html += "<label class=\"check\"><input type=\"checkbox\" name=\"clear\" "
             "value=\"1\"> Clear saved password</label>";
+  html += "<label>Base topic <small>(&lt;base&gt;/state, &lt;base&gt;/availability)"
+          "</small><input name=\"base\" maxlength=\"96\" required value=\"" +
+          htmlEscape(s.baseTopic) + "\"></label>";
   html += "<button>Save</button></form>";
+  html += "<p class=\"state\">Changes apply immediately. Topics: " +
+          htmlEscape(s.baseTopic) + "/state, " + htmlEscape(s.baseTopic) +
+          "/availability; Home Assistant discovery prefix: homeassistant.</p>";
   html += FPSTR(MQTT_PAGE_TAIL);
   HttpServer.sendHeader("Cache-Control", "no-store");
   HttpServer.send(code, "text/html; charset=utf-8", html);
 }
 
 static void handleMqttPage() {
-  sendMqttPage(200, HttpServer.hasArg("saved") ? "Saved." : "", false);
+  String msg;
+  if (HttpServer.hasArg("saved"))
+    msg = "Saved.";
+  else if (HttpServer.hasArg("reset"))
+    msg = "MQTT settings deleted, MQTT disabled.";
+  sendMqttPage(200, msg, false);
+}
+
+static void handleMqttReset() {
+  NetworkManager::resetMqttSettings();
+  HttpServer.sendHeader("Location", "/mqtt?reset=1");
+  HttpServer.send(303);
+}
+
+// Base topic: no wildcards, no spaces/quotes (it goes into discovery JSON),
+// no empty levels; leading/trailing '/' are dropped.
+static bool cleanBaseTopic(String &base) {
+  base.trim();
+  while (base.startsWith("/"))
+    base.remove(0, 1);
+  while (base.endsWith("/"))
+    base.remove(base.length() - 1);
+  if (base.isEmpty() || base.length() > 96 || base.indexOf("//") >= 0)
+    return false;
+  for (char c : base)
+    if (c == '+' || c == '#' || c == '"' || c == '\\' || c <= ' ')
+      return false;
+  return true;
 }
 
 static void handleMqttSave() {
@@ -97,6 +130,7 @@ static void handleMqttSave() {
   user.trim();
   String pass = HttpServer.arg("pass");
   long port = HttpServer.arg("port").toInt();
+  String base = HttpServer.arg("base");
 
   if (host.length() > 64 || host.indexOf(' ') >= 0)
     return sendMqttPage(400, "Invalid host.", true);
@@ -104,6 +138,11 @@ static void handleMqttSave() {
     return sendMqttPage(400, "Port must be 1-65535.", true);
   if (user.length() > 64 || pass.length() > 64)
     return sendMqttPage(400, "User and password are limited to 64 characters.",
+                        true);
+  if (!cleanBaseTopic(base))
+    return sendMqttPage(400,
+                        "Invalid base topic: 1-96 characters, no spaces, "
+                        "quotes, '+', '#' or empty levels.",
                         true);
 
   String empty;
@@ -113,7 +152,7 @@ static void handleMqttSave() {
   else if (pass.length())
     newPass = &pass;
 
-  NetworkManager::setMqttSettings(host, (uint16_t)port, user, newPass);
+  NetworkManager::setMqttSettings(host, (uint16_t)port, user, newPass, base);
   HttpServer.sendHeader("Location", "/mqtt?saved=1");
   HttpServer.send(303);
 }
@@ -123,4 +162,5 @@ void WebUi::begin() {
   HttpServer.on("/api/state", HTTP_GET, handleState);
   HttpServer.on("/mqtt", HTTP_GET, handleMqttPage);
   HttpServer.on("/mqtt", HTTP_POST, handleMqttSave);
+  HttpServer.on("/mqtt/reset", HTTP_POST, handleMqttReset);
 }

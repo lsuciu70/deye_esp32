@@ -77,8 +77,8 @@ pio run
 ## First setup
 
 1. **Optional:** adjust [`include/config.h`](include/config.h):
-   `MQTT_STATE_TOPIC`, `MQTT_AVAILABILITY_TOPIC` (only if several hubs share
-   one broker), `OTA_HOSTNAME`.
+   `MQTT_DEFAULT_BASE_TOPIC` (default for the base topic, also editable on
+   the `/mqtt` page), `OTA_HOSTNAME`.
 2. **Flash over USB** the first time: `platformio.ini` uploads over OTA, so
    comment out `upload_protocol` and `upload_port` there, then:
    ```sh
@@ -92,14 +92,22 @@ pio run
 4. The board joins your network. Find its IP in the router (hostname
    `lsuwifi-XXXX`) or on the `/wifi` page / serial log. A DHCP reservation
    (MAC shown on `/wifi`) or a static IP set on `/wifi` keeps it fixed.
-5. **Set up MQTT** at `http://<ip>/mqtt`: broker host, port, and optional
-   user / password. Changes apply immediately. With the host empty, MQTT is
-   disabled and nothing is sent.
+5. **Set up MQTT** at `http://<ip>/mqtt`: broker host, port, optional
+   user / password, and the base topic (default `deye_hub/solar`; data goes
+   to `<base>/state` and `<base>/availability`). Changes apply immediately.
+   With the host empty, MQTT is disabled and nothing is sent.
 6. Set `upload_port` in `platformio.ini` to that IP (with
    `upload_protocol = espota`) for OTA updates.
 
 WiFi and MQTT settings are stored in NVS and survive firmware updates.
-`pio run -t erase` wipes them.
+Each page has a reset button that deletes its settings:
+- **Reset WiFi** (`/wifi`) deletes all networks and the AP settings and
+  restarts; the board comes up as the default AP `lsu-esp32` / `12345678`
+  at `10.10.10.10`, so it has to be set up again from there.
+- **Reset MQTT** (`/mqtt`) deletes the broker settings and the base topic;
+  MQTT stays disabled until a broker is set again.
+
+`pio run -t erase` wipes everything.
 
 ## Usage
 

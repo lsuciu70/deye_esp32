@@ -6,6 +6,7 @@ struct MqttSettings {
   uint16_t port;
   String user;
   bool hasPassword;
+  String baseTopic; // topics are <base>/state and <base>/availability
 };
 
 class NetworkManager {
@@ -30,7 +31,11 @@ public:
   // loop reconnects to the new one. password == nullptr keeps the saved one.
   static MqttSettings mqttSettings();
   static void setMqttSettings(const String &host, uint16_t port,
-                              const String &user, const String *password);
+                              const String &user, const String *password,
+                              const String &baseTopic);
+  // Marks the hub offline, disconnects and deletes every MQTT setting from
+  // NVS: back to defaults, MQTT disabled.
+  static void resetMqttSettings();
   // "disabled", "connected" or "disconnected"
   static const char *mqttStatus();
 

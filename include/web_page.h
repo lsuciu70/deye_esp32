@@ -294,6 +294,8 @@ static const char MQTT_PAGE_HEAD[] PROGMEM = R"HTML(<!DOCTYPE html>
   .check { display: flex; align-items: center; gap: 8px; }
   button { width: 100%; padding: 10px; font-size: 1rem; border: 0; border-radius: 10px;
            background: var(--accent); color: #fff; cursor: pointer; }
+  form.reset { margin-top: 16px; }
+  button.danger { background: var(--bad); }
 </style>
 </head>
 <body>
@@ -302,10 +304,12 @@ static const char MQTT_PAGE_HEAD[] PROGMEM = R"HTML(<!DOCTYPE html>
 <h1>MQTT broker</h1>
 )HTML";
 
-static const char MQTT_PAGE_TAIL[] PROGMEM =
-    "\n<p class=\"state\">Changes apply immediately. Topics: " MQTT_STATE_TOPIC
-    ", " MQTT_AVAILABILITY_TOPIC
-    "; Home Assistant discovery prefix: homeassistant.</p>" R"HTML(
+static const char MQTT_PAGE_TAIL[] PROGMEM = R"HTML(
+<form class="reset" method="post" action="/mqtt/reset"
+      onsubmit="return confirm('Delete ALL MQTT settings? MQTT will be disabled until a broker is set again.')">
+<small>Deletes host, port, user, password and base topic; MQTT is disabled.</small>
+<button class="danger">Reset MQTT</button>
+</form>
 </main>
 </body>
 </html>

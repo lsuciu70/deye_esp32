@@ -22,9 +22,9 @@
 // ============================================================================
 // MQTT
 // ============================================================================
-// Broker host/port/user/password are set on the /mqtt web page (stored in
-// NVS). With no host configured, nothing is sent.
-#define MQTT_STATE_TOPIC "deye_hub/solar/state"
-#define MQTT_AVAILABILITY_TOPIC "deye_hub/solar/availability"
+// Broker host/port/user/password and the base topic are set on the /mqtt web
+// page (stored in NVS). With no host configured, nothing is sent.
+// Topics used: <base>/state and <base>/availability.
+#define MQTT_DEFAULT_BASE_TOPIC "deye_hub/solar"
 
 #endif // CONFIG_H

@@ -30,6 +30,24 @@ char mqttHost[65] = "";
 uint16_t mqttPort = 1883;
 char mqttUser[65] = "";
 char mqttPass[65] = "";
+char mqttBase[97] = MQTT_DEFAULT_BASE_TOPIC;
+char stateTopic[112] = "";
+char availabilityTopic[112] = "";
+
+static void buildTopics() {
+  snprintf(stateTopic, sizeof(stateTopic), "%s/state", mqttBase);
+  snprintf(availabilityTopic, sizeof(availabilityTopic), "%s/availability",
+           mqttBase);
+}
+
+// Leave the broker cleanly: a clean disconnect does not fire the LWT, so mark
+// the sensors unavailable there first.
+static void leaveBroker() {
+  if (MqttClient.connected()) {
+    MqttClient.publish(availabilityTopic, "offline", true);
+    MqttClient.disconnect();
+  }
+}
 
 char stateJson[2048] = "";
 unsigned long stateJsonMs = 0;
@@ -89,7 +107,7 @@ void NetworkManager::loop() {
         // LWT: broker marks every sensor unavailable if the hub drops off
         if (MqttClient.connect(clientId, mqttUser[0] ? mqttUser : nullptr,
                                mqttUser[0] ? mqttPass : nullptr,
-                               MQTT_AVAILABILITY_TOPIC, 0, true, "offline")) {
+                               availabilityTopic, 0, true, "offline")) {
           Logger::logPrintln(" SUCCESS.");
           publishDiscoveryConfigs();
           publishAvailability();
@@ -116,7 +134,10 @@ void NetworkManager::loadMqttSettings() {
     p.getString("mqtt_user", mqttUser, sizeof(mqttUser));
   if (p.isKey("mqtt_pass"))
     p.getString("mqtt_pass", mqttPass, sizeof(mqttPass));
+  if (p.isKey("mqtt_base"))
+    p.getString("mqtt_base", mqttBase, sizeof(mqttBase));
   p.end();
+  buildTopics();
   if (mqttHost[0])
     Logger::logPrintln("[MQTT] Broker " + String(mqttHost) + ":" +
                        String(mqttPort));
@@ -125,19 +146,17 @@ void NetworkManager::loadMqttSettings() {
 }
 
 MqttSettings NetworkManager::mqttSettings() {
-  return {mqttHost, mqttPort, mqttUser, mqttPass[0] != 0};
+  return {mqttHost, mqttPort, mqttUser, mqttPass[0] != 0, mqttBase};
 }
 
 void NetworkManager::setMqttSettings(const String &host, uint16_t port,
                                      const String &user,
-                                     const String *password) {
-  // Leave the old broker cleanly: a clean disconnect does not fire the LWT,
-  // so mark the sensors unavailable there first.
-  if (MqttClient.connected()) {
-    MqttClient.publish(MQTT_AVAILABILITY_TOPIC, "offline", true);
-    MqttClient.disconnect();
-  }
+                                     const String *password,
+                                     const String &baseTopic) {
+  leaveBroker();
 
+  strlcpy(mqttBase, baseTopic.c_str(), sizeof(mqttBase));
+  buildTopics();
   strlcpy(mqttHost, host.c_str(), sizeof(mqttHost));
   mqttPort = port;
   strlcpy(mqttUser, user.c_str(), sizeof(mqttUser));
@@ -150,6 +169,7 @@ void NetworkManager::setMqttSettings(const String &host, uint16_t port,
   p.putUShort("mqtt_port", mqttPort);
   p.putString("mqtt_user", mqttUser);
   p.putString("mqtt_pass", mqttPass);
+  p.putString("mqtt_base", mqttBase);
   p.end();
 
   MqttClient.setServer(mqttHost, mqttPort);
@@ -158,6 +178,24 @@ void NetworkManager::setMqttSettings(const String &host, uint16_t port,
   Logger::logPrintln(mqttHost[0] ? "[MQTT] Settings saved, broker " +
                                        String(mqttHost) + ":" + String(mqttPort)
                                  : String("[MQTT] Settings saved, MQTT disabled."));
+}
+
+void NetworkManager::resetMqttSettings() {
+  leaveBroker();
+
+  Preferences p;
+  p.begin(PREFS_NAMESPACE, false);
+  for (const char *key :
+       {"mqtt_host", "mqtt_port", "mqtt_user", "mqtt_pass", "mqtt_base"})
+    p.remove(key);
+  p.end();
+
+  mqttHost[0] = mqttUser[0] = mqttPass[0] = 0;
+  mqttPort = 1883;
+  strlcpy(mqttBase, MQTT_DEFAULT_BASE_TOPIC, sizeof(mqttBase));
+  buildTopics();
+  MqttClient.setServer(mqttHost, mqttPort);
+  Logger::logPrintln("[MQTT] Settings reset, MQTT disabled.");
 }
 
 const char *NetworkManager::mqttStatus() {
@@ -194,7 +232,7 @@ void NetworkManager::service() {
 void NetworkManager::publishAvailability() {
   if (!MqttClient.connected())
     return;
-  MqttClient.publish(MQTT_AVAILABILITY_TOPIC,
+  MqttClient.publish(availabilityTopic,
                      inverterOnline ? "online" : "offline", true);
   lastAvailabilityMs = millis();
 }
@@ -227,8 +265,8 @@ void NetworkManager::sendHomeAssistantDiscovery(
   String payload = "{";
   payload += "\"name\":\"" + sensor_name + "\",";
   payload += "\"uniq_id\":\"deye_hub_" + uniq_id + "\",";
-  payload += "\"stat_t\":\"" + String(MQTT_STATE_TOPIC) + "\",";
-  payload += "\"avty_t\":\"" + String(MQTT_AVAILABILITY_TOPIC) + "\",";
+  payload += "\"stat_t\":\"" + String(stateTopic) + "\",";
+  payload += "\"avty_t\":\"" + String(availabilityTopic) + "\",";
   if (diagnostic)
     payload += "\"ent_cat\":\"diagnostic\",";
   if (unit.length() > 0)
@@ -480,7 +518,7 @@ void NetworkManager::publishState(const InverterData &data) {
   serializeJson(doc, stateJson);
   stateJsonMs = millis();
 
-  if (MqttClient.connected() && MqttClient.publish(MQTT_STATE_TOPIC, stateJson)) {
+  if (MqttClient.connected() && MqttClient.publish(stateTopic, stateJson)) {
     lastSuccessfulPublishMs = millis();
   }
 }
