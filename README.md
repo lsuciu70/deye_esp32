@@ -37,14 +37,25 @@ registers and are not supported as-is.
 | GND | GND | common ground |
 | 3V3 | VCC | module power |
 
-The module's **A / B** terminals go to the inverter's RS485 / Modbus port.
+The module's A / B side goes to the inverter's **Modbus** RJ45 port:
 
+| Inverter RJ45 (Modbus port) | RS485 module | Purpose |
+| --- | --- | --- |
+| pin 6 | GND | signal ground |
+| pin 7 | A | RS485 A |
+| pin 8 | B | RS485 B |
+
+- The pinout is the same on the **Modbus** and **Meter-485** ports, and the
+  ESP was tested working on both. Prefer the Modbus port and keep Meter-485
+  free for an energy meter (or another device): when a meter is configured,
+  the inverter polls it on that port and two masters on one bus collide.
+- RJ45 pin 1 is on the left when you hold the plug with the clip down and the
+  contacts facing you.
 - The ESP32-C3 GPIOs are **not 5 V tolerant**. A classic MAX485 powered from
   5 V drives 5 V on RO into GPIO 6; use a 3.3 V transceiver, or power the
   MAX485 from 3V3.
-- The inverter port is usually an RJ45. Which pins carry A and B depends on
-  the model and port: check the inverter manual. Swapped A/B does no damage;
-  the inverter just does not answer.
+- The RJ45 pinout above comes from the inverter manual; other models may
+  differ. Swapped A/B does no damage; the inverter just does not answer.
 - Avoid GPIO 2, 8 and 9 (strapping pins) if you move the signals.
 
 Pins are defined in [`include/config.h`](include/config.h). Modbus settings
