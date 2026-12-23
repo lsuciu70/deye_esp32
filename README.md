@@ -18,8 +18,7 @@ registers and are not supported as-is.
   page, nothing is sent until one is configured
 - Web dashboard at `http://<ip>/`: live power (PV, battery SOC, load,
   buying, selling) and today's energy
-- WiFi managed by [LsuWifi](https://github.com/lsuciu70/lsu-esp32-wifi):
-  saved networks, optional static IP, fallback access point with a setup page
+- WiFi managed by the bundled [LsuWifi](lib/LsuWifi) library: saved networks, optional static IP, fallback access point with a setup page
 - OTA updates, logs over Telnet
 
 ## Hardware
@@ -66,9 +65,9 @@ Pins are defined in [`include/config.h`](include/config.h). Modbus settings
 
 Requires [PlatformIO](https://platformio.org/).
 
-The LsuWifi library comes from a **private** GitHub repo over SSH
-(`lib_deps` in [`platformio.ini`](platformio.ini)), so the build machine needs
-read access to `lsuciu70/lsu-esp32-wifi` and a GitHub SSH key.
+Everything needed is in this repo or downloaded by PlatformIO on the first
+build. The WiFi library (LsuWifi v0.4.1) is bundled in
+[`lib/LsuWifi`](lib/LsuWifi).
 
 ```sh
 pio run
@@ -146,6 +145,7 @@ while MQTT is disabled.
 | `src/ModbusEngine.cpp` | Register blocks and value decoding |
 | `src/NetworkManager.cpp` | WiFi (LsuWifi), MQTT, discovery, OTA, Telnet |
 | `src/WebUi.cpp`, `include/web_page.h` | Dashboard, `/api/state`, `/mqtt` page |
+| `lib/LsuWifi/` | WiFi manager: saved networks, access point, `/wifi` page |
 | `include/config.h` | Pins, MQTT topics, hostname |
 | `include/config_modbus.h` | Modbus register addresses |
 | `config/deye_sg04lp3.yaml` | Reference register definitions (scales, rules) for the SG04LP3 family |
