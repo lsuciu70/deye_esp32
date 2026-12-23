@@ -10,7 +10,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deye Hub</title>
 <style>
-  :root {
+  :root { color-scheme: light dark;
     --bg: #f4f5f7; --card: #ffffff; --text: #1c1e21; --muted: #6b7280;
     --border: #e3e5e8; --accent: #2563eb;
     --pv: #d97706; --bat: #059669; --load: #7c3aed; --buy: #dc2626; --sell: #0891b2;
@@ -111,7 +111,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
    <div class="card table-card">
      <div class="label">Per phase</div>
      <table id="power-table"></table>
-     <div class="note">Grid: + buying, &minus; selling</div>
+     <div class="note">Grid: + buying, &minus; selling<br>Inverter: + supplying, &minus; drawing</div>
    </div>
   </section>
   <section id="energy" class="grid hidden">
@@ -163,7 +163,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   const POWER_ROWS = [
     ['Grid', 'external_ct_l%_power', 'W', 0, true],
     ['Load', 'load_l%_power', 'W', 0, false],
-    ['Inverter', 'inverter_l%_power', 'W', 0, false],
+    ['Inverter', 'inverter_l%_power', 'W', 0, true],
   ];
   const PHASE_ROWS = [
     ['Grid voltage', 'grid_voltage_l%', 'V', 1, false],
@@ -278,7 +278,7 @@ static const char MQTT_PAGE_HEAD[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deye Hub - MQTT</title>
 <style>
-  :root { --bg: #f4f5f7; --card: #fff; --text: #1c1e21; --muted: #6b7280;
+  :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --text: #1c1e21; --muted: #6b7280;
           --border: #e3e5e8; --accent: #2563eb; --ok: #16a34a; --bad: #dc2626; }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #111315; --card: #1b1e21; --text: #e8eaed; --muted: #9aa0a6;
