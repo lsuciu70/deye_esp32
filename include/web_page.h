@@ -168,6 +168,8 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   const PHASE_ROWS = [
     ['Grid voltage', 'grid_voltage_l%', 'V', 1, false],
     ['Load voltage', 'load_voltage_l%', 'V', 1, false],
+    ['Grid current', 'grid_current_l%', 'A', 2, false],
+    ['Load current, est.', 'load_current_l%', 'A', 2, false],
     ['Inverter current', 'current_l%', 'A', 2, false],
   ];
   // unitInLabel: "Grid voltage (V)" instead of a unit after every value
@@ -229,6 +231,12 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     power('buy', Math.max(g, 0));
     power('sell', Math.max(-g, 0));
     fillTable('power-table', POWER_ROWS, s);
+    // The inverter leaves its load current registers (647-649) at 0, so
+    // estimate from active power (reactive current is not included)
+    for (const ph of [1, 2, 3]) {
+      const v = Number(s['load_voltage_l' + ph]);
+      s['load_current_l' + ph] = v > 0 ? s[`load_l${ph}_power`] / v : 0;
+    }
     fillTable('phases-table', PHASE_ROWS, s);
 
     kwh('e-prod', s.daily_production);
