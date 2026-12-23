@@ -41,6 +41,8 @@
 #ifndef LSUWIFI_DEFAULT_AP_SSID
 #define LSUWIFI_DEFAULT_AP_SSID "lsu-esp32"
 #endif
+// Hostname on the external network; not defined = "lsuwifi-XXXX" (MAC).
+// #define LSUWIFI_HOSTNAME "my-board"
 #ifndef LSUWIFI_DEFAULT_AP_PASSWORD
 #define LSUWIFI_DEFAULT_AP_PASSWORD "12345678"
 #endif

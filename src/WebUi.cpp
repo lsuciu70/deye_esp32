@@ -1,7 +1,10 @@
 #include "WebUi.h"
+#include "Logger.h"
 #include "NetworkManager.h"
+#include "config.h"
 #include "web_page.h"
 #include <LsuWifi.h>
+#include <Update.h>
 
 // Shared with LsuWifi, which owns /wifi and the server itself
 #define HttpServer LsuWifi.server()
@@ -50,7 +53,8 @@ static void sendMqttPage(int code, const String &message, bool error) {
   const char *status = NetworkManager::mqttStatus();
   String html;
   html.reserve(3500);
-  html += FPSTR(MQTT_PAGE_HEAD);
+  html += FPSTR(FORM_PAGE_HEAD);
+  html += "<h1>MQTT broker</h1>";
   html += "<p class=\"state\">Status: <b>";
   html += status;
   html += "</b>";
@@ -157,10 +161,99 @@ static void handleMqttSave() {
   HttpServer.send(303);
 }
 
+static void handleUpdatePage() {
+  String html;
+  html.reserve(5000);
+  html += FPSTR(FORM_PAGE_HEAD);
+  html += "<h1>Firmware update</h1>"
+          "<p class=\"state\">Installed version: <b>" FW_VERSION "</b></p>";
+  html += FPSTR(UPDATE_PAGE_TAIL);
+  HttpServer.sendHeader("Cache-Control", "no-store");
+  HttpServer.send(200, "text/html; charset=utf-8", html);
+}
+
+static bool updateOk = false;
+static String updateError;
+
+// An ESP32-C3 application image, not a bootloader, another chip's firmware or
+// some other file: image magic, chip ID, then the app descriptor magic.
+static bool isAppImage(const uint8_t *d, size_t len) {
+  static const uint8_t APP_DESC_MAGIC[] = {0x32, 0x54, 0xCD, 0xAB};
+  constexpr uint8_t CHIP_ID_ESP32C3 = 5;
+  return len >= 36 && d[0] == 0xE9 && d[12] == CHIP_ID_ESP32C3 && d[13] == 0 &&
+         memcmp(d + 32, APP_DESC_MAGIC, sizeof(APP_DESC_MAGIC)) == 0;
+}
+
+// Called for every chunk of the uploaded file. It is written to the spare app
+// partition; the running firmware stays active unless Update.end() succeeds.
+static void handleUpdateUpload() {
+  HTTPUpload &up = HttpServer.upload();
+  switch (up.status) {
+  case UPLOAD_FILE_START:
+    updateOk = false;
+    updateError = "";
+    Logger::logPrintln("[UPDATE] Receiving " + up.filename);
+    break;
+  case UPLOAD_FILE_WRITE:
+    if (updateError.length())
+      break;
+    if (up.totalSize == 0) { // first chunk
+      if (!isAppImage(up.buf, up.currentSize)) {
+        updateError = "This is not a firmware file for this board.";
+        break;
+      }
+      if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+        updateError = String("Cannot start: ") + Update.errorString();
+        break;
+      }
+    }
+    if (Update.write(up.buf, up.currentSize) != up.currentSize) {
+      updateError = String("Write failed: ") + Update.errorString();
+      Update.abort();
+    }
+    break;
+  case UPLOAD_FILE_END:
+    if (updateError.length())
+      break;
+    if (!Update.isRunning())
+      updateError = "The file is empty.";
+    else if (Update.end(true)) // also verifies the image checksum
+      updateOk = true;
+    else
+      updateError = "The file is damaged or incomplete.";
+    break;
+  case UPLOAD_FILE_ABORTED:
+    if (Update.isRunning())
+      Update.abort();
+    updateError = "Upload interrupted.";
+    Logger::logPrintln("[UPDATE] " + updateError);
+    break;
+  }
+}
+
+static void handleUpdateDone() {
+  if (!updateOk) {
+    if (updateError.isEmpty())
+      updateError = "No file received.";
+    Logger::logPrintln("[UPDATE] " + updateError);
+    HttpServer.send(400, "text/plain; charset=utf-8",
+                    updateError + " The installed firmware was not changed.");
+    updateError = "";
+    return;
+  }
+  Logger::logPrintln("[UPDATE] Installed, restarting.");
+  HttpServer.sendHeader("Connection", "close");
+  HttpServer.send(200, "text/plain; charset=utf-8", "Installed, restarting.");
+  delay(1000); // let the response go out
+  ESP.restart();
+}
+
 void WebUi::begin() {
   HttpServer.on("/", HTTP_GET, handleRoot);
   HttpServer.on("/api/state", HTTP_GET, handleState);
   HttpServer.on("/mqtt", HTTP_GET, handleMqttPage);
   HttpServer.on("/mqtt", HTTP_POST, handleMqttSave);
   HttpServer.on("/mqtt/reset", HTTP_POST, handleMqttReset);
+  HttpServer.on("/update", HTTP_GET, handleUpdatePage);
+  HttpServer.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
 }

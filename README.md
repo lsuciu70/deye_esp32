@@ -19,7 +19,7 @@ registers and are not supported as-is.
 - Web dashboard at `http://<ip>/`: live power (PV, battery SOC, load,
   buying, selling) and today's energy
 - WiFi managed by the bundled [LsuWifi](lib/LsuWifi) library: saved networks, optional static IP, fallback access point with a setup page
-- OTA updates, logs over Telnet
+- Firmware updates from the browser (`/update`) or over OTA, logs over Telnet
 
 ## Hardware
 
@@ -66,7 +66,7 @@ Pins are defined in [`include/config.h`](include/config.h). Modbus settings
 Requires [PlatformIO](https://platformio.org/).
 
 Everything needed is in this repo or downloaded by PlatformIO on the first
-build. The WiFi library (LsuWifi v0.4.1) is bundled in
+build. The WiFi library (LsuWifi v0.4.1 with small changes: hostname, page title) is bundled in
 [`lib/LsuWifi`](lib/LsuWifi).
 
 ```sh
@@ -77,7 +77,8 @@ pio run
 
 1. **Optional:** adjust [`include/config.h`](include/config.h):
    `MQTT_DEFAULT_BASE_TOPIC` (default for the base topic, also editable on
-   the `/mqtt` page), `OTA_HOSTNAME`.
+   the `/mqtt` page). The board's name (`deye-esp32`: access point and
+   hostname) is set in [`platformio.ini`](platformio.ini).
 2. **Flash over USB** the first time: `platformio.ini` uploads over OTA, so
    comment out `upload_protocol` and `upload_port` there, then:
    ```sh
@@ -86,10 +87,10 @@ pio run
    Restore both lines (with the board's IP, step 5) for later OTA updates.
 3. **Set up WiFi.** With no saved network the board starts its own access
    point:
-   - connect a phone to `lsu-esp32`, password `12345678`
+   - connect a phone to `deye-esp32`, password `12345678`
    - open `http://10.10.10.10/wifi`, add your network, press **Restart**
 4. The board joins your network. Find its IP in the router (hostname
-   `lsuwifi-XXXX`) or on the `/wifi` page / serial log. A DHCP reservation
+   `deye-esp32`) or on the `/wifi` page / serial log. A DHCP reservation
    (MAC shown on `/wifi`) or a static IP set on `/wifi` keeps it fixed.
 5. **Set up MQTT** at `http://<ip>/mqtt`: broker host, port, optional
    user / password, and the base topic (default `deye_hub/solar`; data goes
@@ -101,7 +102,7 @@ pio run
 WiFi and MQTT settings are stored in NVS and survive firmware updates.
 Each page has a reset button that deletes its settings:
 - **Reset WiFi** (`/wifi`) deletes all networks and the AP settings and
-  restarts; the board comes up as the default AP `lsu-esp32` / `12345678`
+  restarts; the board comes up as the default AP `deye-esp32` / `12345678`
   at `10.10.10.10`, so it has to be set up again from there.
 - **Reset MQTT** (`/mqtt`) deletes the broker settings and the base topic;
   MQTT stays disabled until a broker is set again.
@@ -116,13 +117,29 @@ Each page has a reset button that deletes its settings:
 | State as JSON | `http://<ip>/api/state` |
 | WiFi setup | `http://<ip>/wifi` |
 | MQTT setup | `http://<ip>/mqtt` |
+| Firmware update | `http://<ip>/update` |
 | Logs | `telnet <ip>` (port 23), or the USB serial monitor at 115200 |
 | OTA update | `pio run -t upload` (uses `upload_port`) |
 
 In AP mode the dashboard and OTA work at `10.10.10.10`; MQTT is paused.
 
 The web pages have no password: anyone on the same network can change the
-WiFi and MQTT settings.
+WiFi and MQTT settings or install firmware.
+
+### Updating from the browser
+
+No tools needed, only the new firmware file (`.bin`):
+
+1. Open `http://<ip>/update` (or **Update** on the dashboard).
+2. Choose the file and press **Update**.
+3. Wait for "Update finished"; the page shows the new version.
+
+WiFi and MQTT settings are kept. A wrong or damaged file is refused and the
+installed firmware stays in place.
+
+To make the file for others: raise `FW_VERSION` in
+[`include/config.h`](include/config.h), run `pio run`, and send them
+`.pio/build/esp32-c3-devkitm-1/firmware.bin`.
 
 ### Home Assistant
 
@@ -144,7 +161,7 @@ while MQTT is disabled.
 | `src/main.cpp` | Poll loop: Modbus read, then publish |
 | `src/ModbusEngine.cpp` | Register blocks and value decoding |
 | `src/NetworkManager.cpp` | WiFi (LsuWifi), MQTT, discovery, OTA, Telnet |
-| `src/WebUi.cpp`, `include/web_page.h` | Dashboard, `/api/state`, `/mqtt` page |
+| `src/WebUi.cpp`, `include/web_page.h` | Dashboard, `/api/state`, `/mqtt` and `/update` pages |
 | `lib/LsuWifi/` | WiFi manager: saved networks, access point, `/wifi` page |
 | `include/config.h` | Pins, MQTT topics, hostname |
 | `include/config_modbus.h` | Modbus register addresses |

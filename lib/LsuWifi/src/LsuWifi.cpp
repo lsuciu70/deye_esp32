@@ -72,7 +72,12 @@ static bool validMask(const IPAddress& m) {
 
 void LsuWifiClass::begin() {
   WiFi.persistent(false);  // credentials live in our own NVS namespace only
-  WiFi.setHostname(("lsuwifi-" + macSuffix()).c_str());  // must precede mode()
+  // must precede mode()
+#ifdef LSUWIFI_HOSTNAME
+  WiFi.setHostname(LSUWIFI_HOSTNAME);
+#else
+  WiFi.setHostname(("lsuwifi-" + macSuffix()).c_str());
+#endif
   WiFi.mode(WIFI_STA);
   load();
   LOG("MAC %s", staMac().c_str());
@@ -317,7 +322,7 @@ void LsuWifiClass::redirectWithMessage(const String& msg) {
 }
 
 static const char PAGE_HEAD[] PROGMEM = R"(<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>LsuWifi</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Deye Hub</title>
 <style>
 :root{color-scheme:light dark;--bg:#f4f5f7;--card:#fff;--text:#1c1e21;--muted:#6b7280;
 --border:#e3e5e8;--accent:#2563eb;--bad:#dc2626;--msg:#ffd;--msgb:#cc8}

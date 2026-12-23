@@ -3,6 +3,9 @@
 
 #include <Arduino.h>
 
+// Shown on the /update page; raise it for every release
+#define FW_VERSION "1.0.0"
+
 // ============================================================================
 // HARDWARE PIN CONFIGURATION (ESP32-C3)
 // ============================================================================
@@ -16,7 +19,7 @@
 // WiFi networks are managed by LsuWifi (web UI at /wifi, stored in NVS).
 
 #define TELNET_PORT 23
-#define OTA_HOSTNAME "deye-esp32c3-hub"
+#define OTA_HOSTNAME LSUWIFI_HOSTNAME // set in platformio.ini
 // #define OTA_PASSWORD  "admin_password" // Uncomment if security is needed
 
 // ============================================================================

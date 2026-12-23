@@ -73,7 +73,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <h1>Deye Hub <a class="setup" href="/wifi">WiFi setup</a><a class="setup" href="/mqtt">MQTT setup</a></h1>
+  <h1>Deye Hub <a class="setup" href="/wifi">WiFi</a><a class="setup" href="/mqtt">MQTT</a><a class="setup" href="/update">Update</a></h1>
   <div class="status"><span id="dot" class="dot"></span><span id="status">Connecting…</span></div>
 </header>
 <nav>
@@ -307,13 +307,13 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 </html>
 )HTML";
 
-// MQTT settings page (/mqtt): static head and tail around the generated form.
-static const char MQTT_PAGE_HEAD[] PROGMEM = R"HTML(<!DOCTYPE html>
+// Shared head and styles of the /mqtt and /update pages
+static const char FORM_PAGE_HEAD[] PROGMEM = R"HTML(<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Deye Hub - MQTT</title>
+<title>Deye Hub</title>
 <style>
   :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --text: #1c1e21; --muted: #6b7280;
           --border: #e3e5e8; --accent: #2563eb; --ok: #16a34a; --bad: #dc2626; }
@@ -345,8 +345,7 @@ static const char MQTT_PAGE_HEAD[] PROGMEM = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <main>
-<nav><a href="/">&larr; Dashboard</a><a href="/wifi">WiFi setup</a></nav>
-<h1>MQTT broker</h1>
+<nav><a href="/">&larr; Dashboard</a><a href="/wifi">WiFi</a><a href="/mqtt">MQTT</a><a href="/update">Update</a></nav>
 )HTML";
 
 static const char MQTT_PAGE_TAIL[] PROGMEM = R"HTML(
@@ -356,6 +355,61 @@ static const char MQTT_PAGE_TAIL[] PROGMEM = R"HTML(
 <button class="danger">Reset MQTT</button>
 </form>
 </main>
+</body>
+</html>
+)HTML";
+
+// Firmware update page (/update), after the head and the version line
+static const char UPDATE_PAGE_TAIL[] PROGMEM = R"HTML(
+<p id="msg" class="msg" style="display:none"></p>
+<form id="form" method="post" action="/update" enctype="multipart/form-data">
+<label>Firmware file <small>(.bin)</small>
+<input id="file" name="firmware" type="file" accept=".bin" required></label>
+<button id="go">Update</button>
+</form>
+<p class="state">Takes under a minute. Do not power off the board meanwhile.
+WiFi and MQTT settings are kept.</p>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  function say(text, cls) {
+    $('msg').textContent = text;
+    $('msg').className = 'msg ' + (cls || '');
+    $('msg').style.display = '';
+  }
+  if (location.hash === '#done') {
+    say('Update finished.', 'ok');
+    history.replaceState(null, '', '/update');
+  }
+  // Wait for the board to come back, then reload to show the new version
+  function waitForBoard(tries) {
+    if (!tries) {
+      say('The board did not come back at this address. Its IP may have changed; check the router.', 'err');
+      return;
+    }
+    setTimeout(() => {
+      fetch('/update', { cache: 'no-store', signal: AbortSignal.timeout(3000) })
+        .then((r) => { if (!r.ok) throw 0; location.hash = 'done'; location.reload(); })
+        .catch(() => waitForBoard(tries - 1));
+    }, 2000);
+  }
+  $('form').onsubmit = (e) => {
+    e.preventDefault();
+    const x = new XMLHttpRequest();
+    const fail = (text) => { say(text, 'err'); $('go').disabled = false; };
+    $('go').disabled = true;
+    say('Uploading…');
+    x.upload.onprogress = (p) => say('Uploading… ' + Math.round(100 * p.loaded / p.total) + '%');
+    x.onload = () => {
+      if (x.status !== 200) return fail(x.responseText);
+      say('Installed, restarting…', 'ok');
+      setTimeout(() => waitForBoard(30), 3000);
+    };
+    x.onerror = () => fail('Connection lost during the upload. The old firmware is still in place; try again.');
+    x.open('POST', '/update');
+    x.send(new FormData($('form')));
+  };
+</script>
 </body>
 </html>
 )HTML";
