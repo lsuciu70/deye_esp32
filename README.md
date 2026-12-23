@@ -61,6 +61,32 @@ Pins are defined in [`include/config.h`](include/config.h). Modbus settings
 (slave ID 1, 9600 baud 8N1, poll interval) are in
 [`include/config_modbus.h`](include/config_modbus.h).
 
+## Installing a ready-made board
+
+For a board that already has the firmware on it. No programming needed.
+
+1. **Connect it to the inverter** with a standard (straight-through) Ethernet
+   cable, in the inverter's **Modbus** RJ45 port.
+2. **Power the board.** With no known WiFi network in range it starts its own.
+3. **Connect a phone** to the WiFi network `deye-esp32`, password `12345678`.
+   If the phone warns that there is no internet, stay connected.
+4. **Open `http://10.10.10.10/wifi`**, add your home network under
+   *Add network*, press **Add**, then **Restart**.
+5. **Go back to your home WiFi** and open `http://deye-esp32.local`. If that
+   does not open, look up the IP of `deye-esp32` in the router. The dashboard
+   should show **Online**.
+6. **Optional, for Home Assistant:** set the broker on the **MQTT** page.
+
+With a standard Ethernet cable the A and B wires cannot easily be swapped:
+every pin goes straight to the same pin at the other end. Check them only if
+you made the cable or the connector yourself (see [Wiring](#wiring)).
+
+If the dashboard opens but stays offline, check that the cable is fully
+plugged in at both ends and is in the Modbus port. With several boards, set
+them up one at a time: they all use the same WiFi name.
+
+New versions are installed [from the browser](#updating-from-the-browser).
+
 ## Building
 
 Requires [PlatformIO](https://platformio.org/).
@@ -128,7 +154,8 @@ WiFi and MQTT settings or install firmware.
 
 ### Updating from the browser
 
-No tools needed, only the new firmware file (`.bin`):
+No tools needed, only the new firmware file (such as
+`deye-esp32.v1.0.1.bin`):
 
 1. Open `http://<ip>/update` (or **Update** on the dashboard).
 2. Choose the file and press **Update**.
@@ -139,7 +166,8 @@ installed firmware stays in place.
 
 To make the file for others: raise `FW_VERSION` in
 [`include/config.h`](include/config.h), run `pio run`, and send them
-`.pio/build/esp32-c3-devkitm-1/firmware.bin`.
+the file it creates, `release/deye-esp32.v<version>.bin`. Try it on your own
+board first.
 
 ### Home Assistant
 
@@ -165,6 +193,7 @@ while MQTT is disabled.
 | `lib/LsuWifi/` | WiFi manager: saved networks, access point, `/wifi` page |
 | `include/config.h` | Pins, MQTT topics, hostname |
 | `include/config_modbus.h` | Modbus register addresses |
+| `scripts/release_name.py` | Creates `release/deye-esp32.v<version>.bin` after a build |
 | `config/deye_sg04lp3.yaml` | Reference register definitions (scales, rules) for the SG04LP3 family |
 
 ## License
