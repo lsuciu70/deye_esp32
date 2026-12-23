@@ -58,6 +58,7 @@ constexpr unsigned long MQTT_PUBLISH_WATCHDOG_REBOOT_DELAY_MS = 1000UL;
 void NetworkManager::begin() {
   // Connects to a saved network or starts its own AP; owns the web server
   LsuWifi.setAppLink("/", "Dashboard");
+  LsuWifi.setNav(SETUP_NAV_HTML);
   LsuWifi.begin();
   WiFi.setSleep(false);
 

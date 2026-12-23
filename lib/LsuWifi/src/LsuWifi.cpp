@@ -325,18 +325,21 @@ static const char PAGE_HEAD[] PROGMEM = R"(<!doctype html><html><head><meta char
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Deye Hub</title>
 <style>
 :root{color-scheme:light dark;--bg:#f4f5f7;--card:#fff;--text:#1c1e21;--muted:#6b7280;
---border:#e3e5e8;--accent:#2563eb;--bad:#dc2626;--msg:#ffd;--msgb:#cc8}
+--border:#e3e5e8;--accent:#2563eb;--bad:#dc2626}
 @media (prefers-color-scheme:dark){:root{--bg:#111315;--card:#1b1e21;--text:#e8eaed;--muted:#9aa0a6;
---border:#2c3035;--accent:#60a5fa;--bad:#f87171;--msg:#33301a;--msgb:#6b6430}}
-body{font-family:sans-serif;max-width:560px;margin:0 auto;padding:12px;background:var(--bg);color:var(--text)}
-h1{font-size:1.3em}h2{font-size:1.05em;margin-top:1.5em}a{color:var(--accent)}
-.box{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:10px;margin:8px 0}
-input{width:100%;box-sizing:border-box;padding:6px;margin:3px 0 8px;background:var(--bg);color:var(--text);border:1px solid var(--muted);border-radius:4px}
-button{padding:7px 14px;margin-right:6px;background:var(--bg);color:var(--text);border:1px solid var(--muted);border-radius:4px;cursor:pointer}
-.del{color:var(--bad)}
-.msg{background:var(--msg);border:1px solid var(--msgb);padding:8px;border-radius:6px}
+--border:#2c3035;--accent:#60a5fa;--bad:#f87171}}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:480px;box-sizing:border-box;margin:0 auto;padding:18px;background:var(--bg);color:var(--text)}
+nav a{text-decoration:none;font-size:.9rem;margin-right:12px}
+h1{font-size:1.15rem;font-weight:600;margin:0 0 4px}h2{font-size:1.05em;margin-top:1.5em}a{color:var(--accent)}
+.box{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;margin:12px 0;font-size:.9rem}
+.box>b{font-size:1rem}form{margin:12px 0 0}
+input{display:block;width:100%;box-sizing:border-box;padding:8px;margin:4px 0 12px;font-size:1rem;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px}
+button{width:100%;padding:10px;font-size:1rem;border:0;border-radius:10px;background:var(--accent);color:#fff;cursor:pointer}
+.del{background:var(--bad)}
+.up{display:inline;margin-left:8px}.up button{width:auto;padding:4px 12px;font-size:.9rem;background:var(--bg);color:var(--text);border:1px solid var(--border)}
+.msg{border:1px solid var(--accent);padding:8px 12px;border-radius:8px;margin:12px 0;font-size:.9rem}
 small{color:var(--muted)}.app{float:right;font-size:.6em;font-weight:normal}
-details{margin:0 0 8px}summary{cursor:pointer;margin-bottom:4px}
+details{margin:0 0 12px}summary{cursor:pointer;margin-bottom:4px}
 </style></head><body>)";
 
 // Collapsible static IP fields of a network form, open when one is set.
@@ -357,8 +360,9 @@ void LsuWifiClass::handlePage() {
   String h;
   h.reserve(4096);
   h += FPSTR(PAGE_HEAD);
+  h += _navHtml;
   h += "<h1>WiFi setup";
-  if (_appHref.length())
+  if (_appHref.length() && _navHtml.isEmpty())
     h += "<a class=app href=\"" + htmlEscape(appHref()) + "\">&larr; " + htmlEscape(_appLabel) + "</a>";
   h += "</h1>";
 
@@ -377,7 +381,7 @@ void LsuWifiClass::handlePage() {
          String(WiFi.RSSI()) + " dBm";
   }
   h += "<br>MAC: <b>" + staMac() + "</b> <small>(for a DHCP reservation)</small>";
-  h += "<form method=post action=/wifi/restart style='margin-top:8px'>"
+  h += "<form method=post action=/wifi/restart>"
        "<button>Restart</button> <small>needed for changes to take effect</small></form></div>";
 
   // Networks seen at boot, offered as suggestions in the SSID fields.
@@ -390,7 +394,7 @@ void LsuWifiClass::handlePage() {
   for (int i = 0; i < _count; i++) {
     h += "<div class=box><b>Priority " + String(i + 1) + "</b>";
     if (i > 0)
-      h += "<form method=post action=/wifi/up style='display:inline;margin-left:8px'>"
+      h += "<form method=post action=/wifi/up class=up>"
            "<input type=hidden name=i value=" + String(i) + "><button>&uarr; Up</button></form>";
     h += "<form method=post action=/wifi/net>"
          "<input type=hidden name=i value=" + String(i) + ">"
@@ -399,7 +403,7 @@ void LsuWifiClass::handlePage() {
          "<input name=pass type=password maxlength=63>" +
          staticIpFields(_networks[i]) +
          "<button>Save</button></form>"
-         "<form method=post action=/wifi/del>"
+         "<form method=post action=/wifi/del onsubmit=\"return confirm('Delete this network?')\">"
          "<input type=hidden name=i value=" + String(i) + ">"
          "<button class=del>Delete</button></form></div>";
   }

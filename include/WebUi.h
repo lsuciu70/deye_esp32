@@ -6,6 +6,12 @@
 //   GET /api/state  -> {"online":bool,"mqtt":"...","age_ms":n,"state":{...}}
 //   GET/POST /mqtt  -> MQTT broker settings form
 //   GET/POST /update -> firmware update from an uploaded .bin file
+
+// Same links on top of the /wifi, /mqtt and /update pages
+#define SETUP_NAV_HTML                                                         \
+  "<nav><a href=\"/\">&larr; Dashboard</a><a href=\"/wifi\">WiFi</a>"          \
+  "<a href=\"/mqtt\">MQTT</a><a href=\"/update\">Update</a></nav>"
+
 class WebUi {
 public:
   // Call after LsuWifi.begin()

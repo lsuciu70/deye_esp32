@@ -82,7 +82,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   <button id="tab-phases" onclick="show('phases')">Phases</button>
 </nav>
 <main id="main">
-  <section id="power">
+  <section id="sec-power">
    <div class="grid">
     <div class="card" style="--c: var(--pv)">
       <div class="label">PV</div>
@@ -111,7 +111,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
    </div>
   </section>
-  <section id="energy" class="grid hidden">
+  <section id="sec-energy" class="grid hidden">
     <div class="card" style="--c: var(--pv)">
       <div class="label">Produced</div>
       <div class="value"><span id="e-prod">–</span><span class="unit">kWh</span></div>
@@ -137,7 +137,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
       <div class="value"><span id="e-sell">–</span><span class="unit">kWh</span></div>
     </div>
   </section>
-  <section id="phases" class="hidden">
+  <section id="sec-phases" class="hidden">
    <div class="card table-card">
      <div class="label">Power</div>
      <table id="power-table"></table>
@@ -181,7 +181,8 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 
   function show(tab) {
     for (const t of ['power', 'energy', 'phases']) {
-      $(t).classList.toggle('hidden', t !== tab);
+      // Not the bare name: the browser would scroll to the element matching #tab
+      $('sec-' + t).classList.toggle('hidden', t !== tab);
       $('tab-' + t).classList.toggle('active', t === tab);
     }
     location.hash = tab;
@@ -340,13 +341,12 @@ static const char FORM_PAGE_HEAD[] PROGMEM = R"HTML(<!DOCTYPE html>
   button { width: 100%; padding: 10px; font-size: 1rem; border: 0; border-radius: 10px;
            background: var(--accent); color: #fff; cursor: pointer; }
   form.reset { margin-top: 16px; }
-  button.danger { background: var(--bad); }
+  button.danger { background: var(--bad); margin-top: 10px; }
 </style>
 </head>
 <body>
 <main>
-<nav><a href="/">&larr; Dashboard</a><a href="/wifi">WiFi</a><a href="/mqtt">MQTT</a><a href="/update">Update</a></nav>
-)HTML";
+)HTML" SETUP_NAV_HTML;
 
 static const char MQTT_PAGE_TAIL[] PROGMEM = R"HTML(
 <form class="reset" method="post" action="/mqtt/reset"

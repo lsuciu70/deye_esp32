@@ -66,7 +66,7 @@ Pins are defined in [`include/config.h`](include/config.h). Modbus settings
 Requires [PlatformIO](https://platformio.org/).
 
 Everything needed is in this repo or downloaded by PlatformIO on the first
-build. The WiFi library (LsuWifi v0.4.1 with small changes: hostname, page title) is bundled in
+build. The WiFi library (LsuWifi v0.4.1 with small changes: hostname, page header) is bundled in
 [`lib/LsuWifi`](lib/LsuWifi).
 
 ```sh

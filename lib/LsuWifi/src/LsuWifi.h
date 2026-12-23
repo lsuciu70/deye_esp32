@@ -90,6 +90,10 @@ class LsuWifiClass {
   // Call before begin() to stop "/" from redirecting to the /wifi page.
   void setRootRedirect(bool enabled) { _rootRedirect = enabled; }
 
+  // Navigation (trusted HTML) shown above the title of the /wifi page, instead
+  // of the setAppLink() link.
+  void setNav(const String& html) { _navHtml = html; }
+
   // Call before begin() when the app has its own web UI: the /wifi page then
   // shows a link back to it. A link to "/" also turns off the root redirect.
   // On a non-80 LSUWIFI_HTTP_PORT a path like "/" points to port 80.
@@ -127,6 +131,7 @@ class LsuWifiClass {
   bool _rootRedirect = true;
   String _appHref;
   String _appLabel;
+  String _navHtml;
   bool _restartPending = false;
   uint32_t _restartAt = 0;
   uint32_t _lostAt = 0;     // millis() when the connection dropped, 0 = connected
