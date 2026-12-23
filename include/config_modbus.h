@@ -25,9 +25,10 @@
 #define OFF_INTERNAL_CT_L1 6   // 604 (0x025C)
 #define OFF_INTERNAL_CT_L2 7   // 605 (0x025D)
 #define OFF_INTERNAL_CT_L3 8   // 606 (0x025E)
-#define OFF_GRID_CURRENT_L1 14 // 612 (0x0264)
-#define OFF_GRID_CURRENT_L2 15 // 613 (0x0265)
-#define OFF_GRID_CURRENT_L3 16 // 614 (0x0266)
+// 610-612 are the internal CT currents; the grid (external CT) ones follow
+#define OFF_GRID_CURRENT_L1 15 // 613 (0x0265)
+#define OFF_GRID_CURRENT_L2 16 // 614 (0x0266)
+#define OFF_GRID_CURRENT_L3 17 // 615 (0x0267)
 #define OFF_EXTERNAL_CT_L1 18  // 616 (0x0268)
 #define OFF_EXTERNAL_CT_L2 19  // 617 (0x0269)
 

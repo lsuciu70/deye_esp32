@@ -56,15 +56,17 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   .unit { font-size: 1rem; color: var(--muted); font-weight: 500; margin-left: 4px; }
   .sub { font-size: .85rem; color: var(--muted); margin-top: 6px; min-height: 1.2em; }
   .table-card { margin-top: 12px; padding: 12px 16px; }
-  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { padding: 8px 4px; text-align: right; border-bottom: 1px solid var(--border); }
   th { font-size: .8rem; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
   th:first-child, td:first-child { text-align: left; }
+  th:first-child { width: 40%; }
   td { font-size: 1.05rem; }
   td:first-child { font-size: .9rem; color: var(--muted); }
   tr:last-child td { border-bottom: 0; }
   td .unit { font-size: .8rem; margin-left: 3px; }
-  .note { font-size: .8rem; color: var(--muted); margin-top: 8px; }
+  .notes ul { font-size: .85rem; color: var(--muted); margin: 6px 0 14px; padding-left: 18px; line-height: 1.5; }
+  .notes ul:last-child { margin-bottom: 0; }
   .stale .value, .stale td { opacity: .45; }
   .hidden { display: none; }
 </style>
@@ -108,11 +110,6 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
       <div class="sub"></div>
     </div>
    </div>
-   <div class="card table-card">
-     <div class="label">Per phase</div>
-     <table id="power-table"></table>
-     <div class="note">Grid: + buying, &minus; selling<br>Inverter: + supplying, &minus; drawing</div>
-   </div>
   </section>
   <section id="energy" class="grid hidden">
     <div class="card" style="--c: var(--pv)">
@@ -142,7 +139,39 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   </section>
   <section id="phases" class="hidden">
    <div class="card table-card">
-     <table id="phases-table"></table>
+     <div class="label">Power</div>
+     <table id="power-table"></table>
+   </div>
+   <div class="card table-card">
+     <div class="label">Current</div>
+     <table id="current-table"></table>
+   </div>
+   <div class="card table-card">
+     <div class="label">Voltage</div>
+     <table id="voltage-table"></table>
+   </div>
+   <div class="card table-card notes">
+     <div class="label">Signs</div>
+     <ul>
+       <li>Grid power: + buying, &minus; selling</li>
+       <li>Inverter: + supplying, &minus; drawing</li>
+     </ul>
+     <div class="label">Formulas</div>
+     <ul>
+       <li>Power, per phase: Load = Grid + Inverter</li>
+       <li>Power, total: L1 + L2 + L3, with signs</li>
+       <li>Current, rough: Load &asymp; Grid + Inverter</li>
+       <li>Load current, est. &asymp; load power / load voltage</li>
+       <li>Grid reactive, est. &asymp; &radic;((voltage &times; current)&sup2; &minus; power&sup2;)</li>
+     </ul>
+     <div class="label">Remarks</div>
+     <ul>
+       <li>Currents do not add up exactly, because they are not in phase with each other.</li>
+       <li>The inverter does not measure the load current. The estimate leaves out reactive current, so the real value can be higher.</li>
+       <li>Reactive power has no sign here (inductive or capacitive) and is imprecise at low currents.</li>
+       <li>The inverter can draw from one phase and supply another, which evens out the grid power.</li>
+       <li>For buying or selling, go by the sign of the grid power, not of the current.</li>
+     </ul>
    </div>
   </section>
 </main>
@@ -162,15 +191,18 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   // Per-phase tables: [label, state key with % for the phase, unit, decimals, show "+"]
   const POWER_ROWS = [
     ['Grid', 'external_ct_l%_power', 'W', 0, true],
-    ['Load', 'load_l%_power', 'W', 0, false],
     ['Inverter', 'inverter_l%_power', 'W', 0, true],
+    ['Load', 'load_l%_power', 'W', 0, false],
+    ['Grid reactive, est.', 'grid_reactive_l%', 'VAr', 0, false],
   ];
-  const PHASE_ROWS = [
-    ['Grid voltage', 'grid_voltage_l%', 'V', 1, false],
-    ['Load voltage', 'load_voltage_l%', 'V', 1, false],
-    ['Grid current', 'grid_current_l%', 'A', 2, false],
-    ['Load current, est.', 'load_current_l%', 'A', 2, false],
-    ['Inverter current', 'current_l%', 'A', 2, false],
+  const CURRENT_ROWS = [
+    ['Grid', 'grid_current_l%', 'A', 2, false],
+    ['Inverter', 'current_l%', 'A', 2, false],
+    ['Load, est.', 'load_current_l%', 'A', 2, false],
+  ];
+  const VOLTAGE_ROWS = [
+    ['Grid', 'grid_voltage_l%', 'V', 1, false],
+    ['Load', 'load_voltage_l%', 'V', 1, false],
   ];
   // unitInLabel: "Grid voltage (V)" instead of a unit after every value
   function buildTable(id, rows, unitInLabel) {
@@ -198,7 +230,8 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     });
   }
   buildTable('power-table', POWER_ROWS, true);
-  buildTable('phases-table', PHASE_ROWS, true);
+  buildTable('current-table', CURRENT_ROWS, true);
+  buildTable('voltage-table', VOLTAGE_ROWS, true);
 
   // Watts: below 1 kW as W, otherwise kW with 2 decimals
   function power(id, w) {
@@ -230,14 +263,18 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     const g = Number(s.total_grid_power); // > 0 buying, < 0 selling
     power('buy', Math.max(g, 0));
     power('sell', Math.max(-g, 0));
-    fillTable('power-table', POWER_ROWS, s);
     // The inverter leaves its load current registers (647-649) at 0, so
     // estimate from active power (reactive current is not included)
     for (const ph of [1, 2, 3]) {
       const v = Number(s['load_voltage_l' + ph]);
       s['load_current_l' + ph] = v > 0 ? s[`load_l${ph}_power`] / v : 0;
+      // Magnitude only: the sign (inductive / capacitive) is not known
+      const va = s['grid_voltage_l' + ph] * s['grid_current_l' + ph];
+      s['grid_reactive_l' + ph] = Math.sqrt(Math.max(va * va - s[`external_ct_l${ph}_power`] ** 2, 0));
     }
-    fillTable('phases-table', PHASE_ROWS, s);
+    fillTable('power-table', POWER_ROWS, s);
+    fillTable('current-table', CURRENT_ROWS, s);
+    fillTable('voltage-table', VOLTAGE_ROWS, s);
 
     kwh('e-prod', s.daily_production);
     kwh('e-load', s.daily_load_consumption);

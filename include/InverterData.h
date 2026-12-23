@@ -16,7 +16,7 @@ struct InverterData {
 
   // Grid
   float gridVoltL1 = 0, gridVoltL2 = 0, gridVoltL3 = 0;
-  float gridCurrL1 = 0, gridCurrL2 = 0, gridCurrL3 = 0; // 612-614
+  float gridCurrL1 = 0, gridCurrL2 = 0, gridCurrL3 = 0; // 613-615
   float currentL1 = 0, currentL2 = 0, currentL3 = 0;    // 630-632 (inverter)
   int16_t intCtL1 = 0, intCtL2 = 0, intCtL3 = 0;
   int16_t extCtL1 = 0, extCtL2 = 0, extCtL3 = 0;
