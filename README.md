@@ -1,4 +1,4 @@
-# deye_esp32c3
+# deye_esp32
 
 ESP32-C3 firmware that reads a **Deye three-phase hybrid inverter** over
 Modbus RTU (RS485) and publishes the data to **MQTT / Home Assistant**. It also
