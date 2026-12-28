@@ -1,5 +1,6 @@
 #pragma once
 #include "InverterData.h"
+#include <Arduino.h>
 
 struct MqttSettings {
   String host; // empty = MQTT disabled
@@ -14,6 +15,11 @@ public:
   static void begin();
   static void loop();
   static void publishState(const InverterData &data);
+  // Call once, when the inverter has been identified: until then no sensors
+  // are announced to Home Assistant.
+  static void setInverterInfo(const InverterData &data);
+  static uint8_t phases();
+  static uint8_t pvInputs();
   // EV charger: state on <base>/evse/state, profile
   // chosen on <base>/evse/profile/set. The discovery call removes the
   // sensors from Home Assistant when no charger is configured.

@@ -1,5 +1,7 @@
 #include "ModbusEngine.h"
+#include "Logger.h"
 #include "NetworkManager.h"
+#include "SinglePhase.h"
 #include "config.h"
 #include "config_modbus.h"
 #include <ModbusMaster.h>
@@ -31,6 +33,7 @@ bool ModbusEngine::readBlock(uint8_t blockIndex, uint16_t start,
     delay(20); // inter-frame gap between consecutive requests
 
   uint8_t result = InverterNode.readHoldingRegisters(start, count);
+  lastResult = result;
   if (result == InverterNode.ku8MBSuccess) {
     seenMask |= (1u << blockIndex);
     return true;
@@ -53,10 +56,83 @@ float ModbusEngine::parseYamlTemperature(uint16_t raw) {
   return ((float)raw - 1000.0f) * 0.1f;
 }
 
+// The inverter answered, but does not have these registers
+static bool isRefusal(uint8_t result) {
+  return result == InverterNode.ku8MBIllegalFunction ||
+         result == InverterNode.ku8MBIllegalDataAddress ||
+         result == InverterNode.ku8MBIllegalDataValue;
+}
+
+// Chooses the register map from the device type. Only the single-phase hybrids
+// have their own; everything else is read as three-phase.
+bool ModbusEngine::identify(InverterData &data) {
+  uint8_t result = InverterNode.readHoldingRegisters(0, 1);
+  // An inverter that answers but refuses register 0 is read as three-phase
+  const bool refused = isRefusal(result);
+  if (result != InverterNode.ku8MBSuccess && !refused)
+    return false;
+  const uint16_t type = refused ? 0 : InverterNode.getResponseBuffer(0);
+
+  if (SinglePhase::isDeviceType(type)) {
+    delay(20);
+    // 16-17 rated power, 18 number of PV inputs
+    if (InverterNode.readHoldingRegisters(16, 3) != InverterNode.ku8MBSuccess)
+      return false;
+    data.phases = 1;
+    data.ratedPower = parseYamlRule3U32(InverterNode.getResponseBuffer(0),
+                                        InverterNode.getResponseBuffer(1)) /
+                      10;
+    data.pvInputs = SinglePhase::pvInputs(InverterNode.getResponseBuffer(2));
+    Logger::logPrintln("[SYSTEM] PV inputs register: 0x" +
+                       String(InverterNode.getResponseBuffer(2), HEX));
+    blocks = SinglePhase::BLOCK_COUNT;
+  }
+  data.deviceType = type;
+  Logger::logPrintln("[SYSTEM] Inverter type 0x" + String(type, HEX) + ": " +
+                     (data.phases == 1 ? "single-phase, " : "three-phase, ") +
+                     String(data.pvInputs) + " PV inputs.");
+  known = true;
+  delay(20);
+  return true;
+}
+
 uint8_t ModbusEngine::poll(InverterData &data) {
   failedBlocks = 0;
   aborted = false;
+  if (!known && !identify(data))
+    return blocks;
 
+  if (data.phases == 1)
+    pollSinglePhase(data);
+  else
+    pollThreePhase(data);
+
+  data.modbusFailedBlocks = failedBlocks;
+  return failedBlocks;
+}
+
+void ModbusEngine::pollSinglePhase(InverterData &data) {
+  uint16_t regs[SinglePhase::MAX_BLOCK_REGISTERS];
+  for (uint8_t b = 0; b < SinglePhase::BLOCK_COUNT; b++) {
+    const SinglePhase::Block &block = SinglePhase::BLOCKS[b];
+    if (!readBlock(b, block.start, block.count)) {
+      // Models differ: a block this one does not have must not hold back the
+      // others. Its values stay 0 and it counts as failed.
+      if (!aborted && isRefusal(lastResult) && !(seenMask & (1u << b))) {
+        seenMask |= 1u << b;
+        Logger::logPrintln("[ERROR] The inverter refuses registers " +
+                           String(block.start) + "-" +
+                           String(block.start + block.count - 1) + ".");
+      }
+      continue;
+    }
+    for (uint8_t i = 0; i < block.count; i++)
+      regs[i] = InverterNode.getResponseBuffer(i);
+    SinglePhase::decode(b, regs, data);
+  }
+}
+
+void ModbusEngine::pollThreePhase(InverterData &data) {
   if (readBlock(0, BA_START, BA_COUNT)) {
     data.dailyBatCharge =
         InverterNode.getResponseBuffer(OFF_DAILY_BAT_CHARGE) * 0.1f;
@@ -235,7 +311,4 @@ uint8_t ModbusEngine::poll(InverterData &data) {
     data.workModeRaw = parseRule1Unsigned(
         InverterNode.getResponseBuffer(OFF_ENERGY_WORK_MODE));
   }
-
-  data.modbusFailedBlocks = failedBlocks;
-  return failedBlocks;
 }

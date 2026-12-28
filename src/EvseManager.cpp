@@ -66,7 +66,7 @@ void EvseManager::begin() {
 }
 
 void EvseManager::addInverterSample(const InverterData &d) {
-  sum.pv += d.pv1Power + d.pv2Power;
+  sum.pv += d.solarPower();
   sum.battery += d.batPower;
   sum.grid += d.totalGridPower;
   sum.load += d.totalLoadPower;

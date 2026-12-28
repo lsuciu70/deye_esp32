@@ -20,7 +20,7 @@ static void handleRoot() {
 static void handleState() {
   const char *state = NetworkManager::lastStateJson();
   String body;
-  body.reserve(strlen(state) + 800);
+  body.reserve(strlen(state) + 840);
   body += "{\"online\":";
   body += NetworkManager::isInverterOnline() ? "true" : "false";
   body += ",\"mqtt\":\"";
@@ -28,6 +28,8 @@ static void handleState() {
   body += "\",\"age_ms\":";
   // -1 = no complete reading since boot
   body += state[0] ? String(millis() - NetworkManager::lastStateMs()) : "-1";
+  body += ",\"phases\":" + String(NetworkManager::phases());
+  body += ",\"pv_inputs\":" + String(NetworkManager::pvInputs());
   body += ",\"state\":";
   body += state[0] ? state : "null";
   body += ",\"evse\":";
@@ -243,6 +245,12 @@ static void handleEvseSave() {
     serial = serial * 10 + (c - '0');
   }
   serialOk = serialOk && serial <= UINT32_MAX;
+
+  if (host.length() && NetworkManager::phases() == 1)
+    return sendEvsePage(400,
+                        "The charger is not supported with a single-phase "
+                        "inverter.",
+                        true);
 
   IPAddress ip;
   if (host.length() && (!ip.fromString(host) || (uint32_t)ip == 0))

@@ -18,6 +18,12 @@ WiFiClient WifiMqttClient;
 PubSubClient MqttClient(WifiMqttClient);
 
 bool inverterOnline = false;
+
+// What the inverter is; set by setInverterInfo()
+static bool inverterKnown = false;
+static uint8_t inverterPhases = 3;
+static uint8_t inverterPvInputs = 2;
+static String inverterModel;
 unsigned long lastAvailabilityMs = 0;
 
 // Re-assert availability periodically so a late LWT can't stick
@@ -129,7 +135,8 @@ void NetworkManager::loop() {
                                mqttUser[0] ? mqttPass : nullptr,
                                availabilityTopic, 0, true, "offline")) {
           Logger::logPrintln(" SUCCESS.");
-          publishDiscoveryConfigs();
+          if (inverterKnown)
+            publishDiscoveryConfigs();
           publishEvseDiscovery();
           publishAvailability();
         } else {
@@ -268,6 +275,21 @@ void NetworkManager::setInverterOnline(bool online) {
   publishAvailability();
 }
 
+void NetworkManager::setInverterInfo(const InverterData &data) {
+  inverterPhases = data.phases;
+  inverterPvInputs = data.pvInputs;
+  inverterModel = data.phases == 1
+                      ? "SG0xLP1, " + String(data.ratedPower / 1000.0f, 1) +
+                            " kW, single-phase"
+                      : String("SUN-15K-SG05LP3");
+  inverterKnown = true;
+  if (MqttClient.connected())
+    publishDiscoveryConfigs();
+}
+
+uint8_t NetworkManager::phases() { return inverterPhases; }
+uint8_t NetworkManager::pvInputs() { return inverterPvInputs; }
+
 bool NetworkManager::isInverterOnline() { return inverterOnline; }
 const char *NetworkManager::lastStateJson() { return stateJson; }
 unsigned long NetworkManager::lastStateMs() { return stateJsonMs; }
@@ -278,11 +300,25 @@ void NetworkManager::writeTelnet(const String &text) {
   }
 }
 
+// Whether this inverter has the value: L2 / L3 only on three-phase, PV2-PV4
+// as many as there are inputs
+static bool hasValue(const String &key) {
+  if (inverterPhases == 1 &&
+      (key.indexOf("_l2") >= 0 || key.indexOf("_l3") >= 0))
+    return false;
+  return !(key.startsWith("pv") && key[2] - '0' > inverterPvInputs);
+}
+
 void NetworkManager::sendHomeAssistantDiscovery(
     const String &sensor_name, const String &uniq_id, const String &unit,
     const String &device_class, const String &state_key,
     const String &state_class, int precision, bool diagnostic) {
   String topic = "homeassistant/sensor/deye_hub/" + uniq_id + "/config";
+  if (!hasValue(state_key)) {
+    // Empty = remove it, in case another inverter was used here before
+    MqttClient.publish(topic.c_str(), "", true);
+    return;
+  }
   String payload = "{";
   payload += "\"name\":\"" + sensor_name + "\",";
   payload += "\"uniq_id\":\"deye_hub_" + uniq_id + "\",";
@@ -299,7 +335,7 @@ void NetworkManager::sendHomeAssistantDiscovery(
   payload += "\"val_tpl\":\"{{ value_json." + state_key + " | float }}\",";
   payload += "\"sug_dsp_prd\":" + String(precision) + ",";
   payload += "\"dev\":{\"ids\":[\"deye_inverter_hub\"],\"name\":\"Deye "
-             "Inverter Bridge\",\"mf\":\"Deye\",\"mdl\":\"SUN-15K-SG05LP3\"}}";
+             "Inverter Bridge\",\"mf\":\"Deye\",\"mdl\":\"" + inverterModel + "\"}}";
 
   MqttClient.publish(topic.c_str(), payload.c_str(), true);
 }
@@ -321,6 +357,17 @@ void NetworkManager::publishDiscoveryConfigs() {
                              "pv1_current", "measurement", 1);
   sendHomeAssistantDiscovery("PV2 Current", "pv2_current", "A", "current",
                              "pv2_current", "measurement", 1);
+  if (inverterPhases == 1) {
+    for (int n = 3; n <= 4; n++) {
+      const String name = "PV" + String(n), key = "pv" + String(n);
+      sendHomeAssistantDiscovery(name + " Power", key + "_power", "W", "power",
+                                 key + "_power", "measurement", 0);
+      sendHomeAssistantDiscovery(name + " Voltage", key + "_voltage", "V",
+                                 "voltage", key + "_voltage", "measurement", 2);
+      sendHomeAssistantDiscovery(name + " Current", key + "_current", "A",
+                                 "current", key + "_current", "measurement", 1);
+    }
+  }
   sendHomeAssistantDiscovery("Daily Production", "daily_production", "kWh",
                              "energy", "daily_production", "total_increasing",
                              1);
@@ -461,7 +508,7 @@ void NetworkManager::publishState(const InverterData &data) {
   JsonDocument doc;
   doc["pv1_power"] = data.pv1Power;
   doc["pv2_power"] = data.pv2Power;
-  doc["solar_power"] = data.pv1Power + data.pv2Power;
+  doc["solar_power"] = data.solarPower();
 
   doc["pv1_voltage"] = serialized(String(data.pv1Volt, 2));
   doc["pv2_voltage"] = serialized(String(data.pv2Volt, 2));
@@ -534,6 +581,27 @@ void NetworkManager::publishState(const InverterData &data) {
   doc["tou_soc_stage6"] = data.touSoc[5];
 
   doc["modbus_failed_blocks"] = data.modbusFailedBlocks;
+
+  if (data.phases == 1) {
+    doc["pv3_power"] = data.pv3Power;
+    doc["pv3_voltage"] = serialized(String(data.pv3Volt, 2));
+    doc["pv3_current"] = serialized(String(data.pv3Curr, 1));
+    doc["pv4_power"] = data.pv4Power;
+    doc["pv4_voltage"] = serialized(String(data.pv4Volt, 2));
+    doc["pv4_current"] = serialized(String(data.pv4Curr, 1));
+    // Leave out what this inverter does not have
+    for (const char *key :
+         {"grid_voltage_l2", "grid_voltage_l3", "current_l2", "current_l3",
+          "grid_current_l2", "grid_current_l3", "internal_ct_l2_power",
+          "internal_ct_l3_power", "external_ct_l2_power",
+          "external_ct_l3_power", "load_l2_power", "load_l3_power",
+          "load_voltage_l2", "load_voltage_l3", "inverter_l2_power",
+          "inverter_l3_power"})
+      doc.remove(key);
+    for (int n = data.pvInputs + 1; n <= 4; n++)
+      for (const char *suffix : {"_power", "_voltage", "_current"})
+        doc.remove("pv" + String(n) + suffix);
+  }
 
   // Cached for the web dashboard even when MQTT is down
   serializeJson(doc, stateJson);

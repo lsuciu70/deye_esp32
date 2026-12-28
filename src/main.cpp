@@ -38,16 +38,20 @@ void loop() {
   if (millis() - lastModbusPoll >= MODBUS_POLL_INTERVAL_MS) {
     lastModbusPoll = millis();
 
+    const bool wasIdentified = hardwareControl.identified();
     uint8_t failed = hardwareControl.poll(sysData);
-    bool anyOk = failed < ModbusEngine::BLOCK_COUNT;
-    if (failed == 0)
+    if (!wasIdentified && hardwareControl.identified())
+      NetworkManager::setInverterInfo(sysData);
+    bool anyOk = failed < hardwareControl.blockCount();
+    // The charging profiles are made for a three-phase installation
+    if (failed == 0 && sysData.phases == 3)
       EvseManager::addInverterSample(sysData);
 
     if (anyOk)
       lastModbusOkMs = millis();
     if (failed > 0)
       Logger::logPrintln("[ERROR] Modbus: " + String(failed) + "/" +
-                         String(ModbusEngine::BLOCK_COUNT) +
+                         String(hardwareControl.blockCount()) +
                          " blocks failed this cycle.");
 
     // Publish only once every block has real data (no boot-time zeros);

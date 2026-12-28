@@ -1,10 +1,22 @@
 #pragma once
-#include <Arduino.h>
+#include <stdint.h>
 
 struct InverterData {
+  // What the inverter is, read once after boot. The single-phase values are in
+  // the L1 fields.
+  uint16_t deviceType = 0;  // register 0
+  uint8_t phases = 3;
+  uint8_t pvInputs = 2;
+  uint32_t ratedPower = 0; // W, single-phase only
+
   // PV
   uint16_t pv1Power = 0, pv2Power = 0;
   float pv1Volt = 0, pv2Volt = 0, pv1Curr = 0, pv2Curr = 0;
+  uint16_t pv3Power = 0, pv4Power = 0; // single-phase only
+  float pv3Volt = 0, pv4Volt = 0, pv3Curr = 0, pv4Curr = 0;
+  int32_t solarPower() const {
+    return (int32_t)pv1Power + pv2Power + pv3Power + pv4Power;
+  }
   float dailyProduction = 0, totalProduction = 0;
 
   // Battery

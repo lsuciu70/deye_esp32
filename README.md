@@ -1,13 +1,17 @@
 # deye_esp32
 
-ESP32-C3 firmware that reads a **Deye three-phase hybrid inverter** over
+ESP32-C3 firmware that reads a **Deye hybrid inverter** over
 Modbus RTU (RS485) and publishes the data to **MQTT / Home Assistant**. It also
 serves a small live **web dashboard**.
 
 Tested with a Deye SUN-15K-SG05LP3-EU-SM2. The register map follows the Deye
-SG04LP3 / SG05LP3 family (three-phase, low-voltage battery, 2 MPPT); other
-Deye families (single-phase, high-voltage, string inverters) use different
-registers and are not supported as-is.
+SG04LP3 / SG05LP3 family (three-phase, low-voltage battery, 2 MPPT).
+
+**Single-phase** hybrids with a low-voltage battery (SG0xLP1, up to 4 MPPT) are
+recognised by themselves and read with their own register map. This is
+**experimental**: not tried on a real inverter yet, so compare the values with
+its display. The EV charger is not supported with them. Other Deye families
+(high-voltage, string inverters) use different registers and are not supported.
 
 ## Features
 
@@ -103,11 +107,13 @@ pio run
 
 ### Tests
 
-The EV charger protocol and the charging profiles have tests that run on the PC:
+The EV charger protocol, the charging profiles and the single-phase register
+map have tests that run on the PC:
 
 ```sh
 g++ -std=c++17 -Iinclude test/test_evse/test_evse.cpp -o /tmp/test_evse && /tmp/test_evse
 g++ -std=c++17 -Iinclude test/test_evse/test_controller.cpp src/EvseController.cpp -o /tmp/test_controller && /tmp/test_controller
+g++ -std=c++17 -Iinclude test/test_single_phase/test_single_phase.cpp -o /tmp/test_single_phase && /tmp/test_single_phase
 ```
 
 ## First setup
@@ -252,7 +258,9 @@ while MQTT is disabled.
 | `include/config_evse.h` | EV charger: register addresses, thresholds, timings |
 | `test/test_evse/` | PC tests of the EV charger protocol and profiles |
 | `include/config.h` | Pins, MQTT topics, hostname |
-| `include/config_modbus.h` | Modbus register addresses |
+| `include/config_modbus.h` | Modbus register addresses, three-phase |
+| `include/SinglePhase.h` | Register map and decoding, single-phase |
+| `test/test_single_phase/` | PC tests of the single-phase register map |
 | `scripts/release_name.py` | Creates `release/deye-esp32.v<version>.bin` after a build |
 
 ## License

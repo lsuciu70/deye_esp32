@@ -175,7 +175,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
      <div class="label">Formulas</div>
      <ul>
        <li>Power, per phase: Load = Grid + Inverter</li>
-       <li>Power, total: L1 + L2 + L3, with signs</li>
+       <li class="three-only">Power, total: L1 + L2 + L3, with signs</li>
        <li>Current, rough: Load &asymp; Grid + Inverter</li>
        <li>Load current, est. &asymp; load power / load voltage</li>
        <li>Grid reactive, est. &asymp; &radic;((voltage &times; current)&sup2; &minus; power&sup2;)</li>
@@ -184,9 +184,10 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
      <ul>
        <li class="ev-only hidden">The EV charger is part of the load: do not add it again.</li>
        <li>Currents do not add up exactly, because they are not in phase with each other.</li>
-       <li>The inverter does not measure the load current. The estimate leaves out reactive current, so the real value can be higher.</li>
+       <li class="three-only">The inverter does not measure the load current. The estimate leaves out reactive current, so the real value can be higher.</li>
+       <li class="one-only hidden">The load current is estimated without the reactive current, so the real value can be higher.</li>
        <li>Reactive power has no sign here (inductive or capacitive) and is imprecise at low currents.</li>
-       <li>The inverter can draw from one phase and supply another, which evens out the grid power.</li>
+       <li class="three-only">The inverter can draw from one phase and supply another, which evens out the grid power.</li>
        <li>For buying or selling, go by the sign of the grid power, not of the current.</li>
      </ul>
    </div>
@@ -254,6 +255,13 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     ['EV charger', 'ev_power_l%', 'W', 0, false],
     ['Grid reactive, est.', 'grid_reactive_l%', 'VAr', 0, false],
   ];
+  // Single-phase: the total, and the two places where it is measured
+  const POWER_ROWS_ONE = [
+    ['Grid', 'total_grid_power', 'W', 0, true],
+    ['Grid, external CT', 'external_ct_l%_power', 'W', 0, true],
+    ['Grid, internal CT', 'internal_ct_l%_power', 'W', 0, true],
+    ...POWER_ROWS.slice(1),
+  ];
   const CURRENT_ROWS = [
     ['Grid', 'grid_current_l%', 'A', 2, false],
     ['Inverter', 'current_l%', 'A', 2, false],
@@ -271,34 +279,46 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     ['Voltage', 'voltage_l%', 'V', 1, false],
   ];
   // unitInLabel: "Grid voltage (V)" instead of a unit after every value
-  function buildTable(id, rows, unitInLabel) {
-    let h = '<tr><th></th><th>L1</th><th>L2</th><th>L3</th></tr>';
+  function buildTable(id, rows, unitInLabel, phases) {
+    let h = `<tr><th></th>${phases.map((ph) => `<th>L${ph}</th>`).join('')}</tr>`;
     rows.forEach((r, i) => {
       const lbl = unitInLabel ? ` (<span id="${id}-${i}-u">${r[2]}</span>)` : '';
       h += `<tr${r[1].startsWith('ev_') ? ' class="ev-only hidden"' : ''}><td>${r[0]}${lbl}</td>`;
       const unit = unitInLabel ? '' : `<span class="unit">${r[2]}</span>`;
-      for (const ph of [1, 2, 3]) h += `<td><span id="${id}-${i}-${ph}">–</span>${unit}</td>`;
+      for (const ph of phases) h += `<td><span id="${id}-${i}-${ph}">–</span>${unit}</td>`;
       h += '</tr>';
     });
     $(id).innerHTML = h;
   }
   // W rows switch as a whole to kW (2 decimals) when any phase reaches 1 kW
-  function fillTable(id, rows, s) {
+  function fillTable(id, rows, s, phases) {
     rows.forEach((r, i) => {
-      const vals = [1, 2, 3].map((ph) => Number(s[r[1].replace('%', ph)]));
+      const vals = phases.map((ph) => Number(s[r[1].replace('%', ph)]));
       const kw = r[2] === 'W' && vals.some((v) => Math.abs(v) >= 1000);
       const unit = $(`${id}-${i}-u`);
       if (unit) unit.textContent = kw ? 'kW' : r[2];
       vals.forEach((v, k) => {
         const txt = Number.isNaN(v) ? '–' : kw ? (v / 1000).toFixed(2) : v.toFixed(r[3]);
-        $(`${id}-${i}-${k + 1}`).textContent = (r[4] && Number(txt) > 0 ? '+' : '') + txt;
+        $(`${id}-${i}-${phases[k]}`).textContent = (r[4] && Number(txt) > 0 ? '+' : '') + txt;
       });
     });
   }
-  buildTable('power-table', POWER_ROWS, true);
-  buildTable('current-table', CURRENT_ROWS, true);
-  buildTable('voltage-table', VOLTAGE_ROWS, true);
-  buildTable('ev-table', EV_ROWS, true);
+  const THREE = [1, 2, 3];
+  buildTable('ev-table', EV_ROWS, true, THREE);
+
+  let phases = [], powerRows = POWER_ROWS;
+  function setPhases(n) {
+    if (phases.length === n) return;
+    phases = THREE.slice(0, n);
+    powerRows = n === 1 ? POWER_ROWS_ONE : POWER_ROWS;
+    buildTable('power-table', powerRows, true, phases);
+    buildTable('current-table', CURRENT_ROWS, true, phases);
+    buildTable('voltage-table', VOLTAGE_ROWS, true, phases);
+    $('tab-phases').textContent = n === 1 ? 'Details' : 'Phases';
+    for (const el of document.querySelectorAll('.three-only')) el.classList.toggle('hidden', n === 1);
+    for (const el of document.querySelectorAll('.one-only')) el.classList.toggle('hidden', n !== 1);
+  }
+  setPhases(3);
 
   // Watts: below 1 kW as W, otherwise kW with 2 decimals
   function power(id, w) {
@@ -354,16 +374,18 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     if (ev.data) power('ev-limit', d.power_limit);
     for (const id of ['e-ev', 'c-today']) kwh(id, ev.data ? d.energy_today : NaN);
     $('c-total').textContent = ev.data ? d.energy_total : '–';
-    fillTable('ev-table', EV_ROWS, d);
+    fillTable('ev-table', EV_ROWS, d, THREE);
   }
 
   function render(r) {
+    setPhases(r.phases);
     renderEv(r.evse);
     const s = r.state;
     if (!s) { setStatus(false, 'Waiting for inverter data…'); return; }
 
     power('pv', s.solar_power);
-    $('pv-sub').textContent = `PV1 ${s.pv1_power} W · PV2 ${s.pv2_power} W`;
+    $('pv-sub').textContent = 
+      Array.from({ length: r.pv_inputs }, (_, i) => `PV${i + 1} ${s[`pv${i + 1}_power`]} W`).join(' · ');
 
     $('soc').textContent = s.battery_soc;
     const bp = Number(s.battery_power);   // > 0 discharging, < 0 charging
@@ -376,7 +398,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     power('sell', Math.max(-g, 0));
     // The inverter leaves its load current registers (647-649) at 0, so
     // estimate from active power (reactive current is not included)
-    for (const ph of [1, 2, 3]) {
+    for (const ph of phases) {
       const v = Number(s['load_voltage_l' + ph]);
       s['load_current_l' + ph] = v > 0 ? s[`load_l${ph}_power`] / v : 0;
       // Magnitude only: the sign (inductive / capacitive) is not known
@@ -384,11 +406,11 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
       s['grid_reactive_l' + ph] = Math.sqrt(Math.max(va * va - s[`external_ct_l${ph}_power`] ** 2, 0));
     }
     const ev = (r.evse && r.evse.data) || {};
-    for (const ph of [1, 2, 3])
+    for (const ph of phases)
       for (const k of ['power_l', 'current_l', 'voltage_l']) s[`ev_${k}${ph}`] = ev[k + ph];
-    fillTable('power-table', POWER_ROWS, s);
-    fillTable('current-table', CURRENT_ROWS, s);
-    fillTable('voltage-table', VOLTAGE_ROWS, s);
+    fillTable('power-table', powerRows, s, phases);
+    fillTable('current-table', CURRENT_ROWS, s, phases);
+    fillTable('voltage-table', VOLTAGE_ROWS, s, phases);
 
     kwh('e-prod', s.daily_production);
     kwh('e-load', s.daily_load_consumption);
