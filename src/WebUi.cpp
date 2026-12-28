@@ -1,5 +1,7 @@
 #include "WebUi.h"
 #include "EvseClient.h"
+#include "EvseManager.h"
+#include "config_evse.h"
 #include "Logger.h"
 #include "NetworkManager.h"
 #include "config.h"
@@ -18,7 +20,7 @@ static void handleRoot() {
 static void handleState() {
   const char *state = NetworkManager::lastStateJson();
   String body;
-  body.reserve(strlen(state) + 640);
+  body.reserve(strlen(state) + 800);
   body += "{\"online\":";
   body += NetworkManager::isInverterOnline() ? "true" : "false";
   body += ",\"mqtt\":\"";
@@ -37,8 +39,11 @@ static void handleState() {
     body += EvseClient::online() ? "true" : "false";
     body += ",\"age_ms\":";
     body += hasData ? String(age) : "-1";
+    body += ",\"profile\":\"";
+    body += EvseManager::profileName();
+    body += "\"";
     body += ",\"data\":";
-    body += hasData ? EvseClient::lastDataJson() : "null";
+    body += hasData ? EvseManager::stateJson() : "null";
     body += "}";
   } else {
     body += "null";
@@ -183,7 +188,8 @@ static void sendEvsePage(int code, const String &message, bool error) {
   html.reserve(4500);
   html += FPSTR(FORM_PAGE_HEAD);
   html += "<h1>EV charger</h1><p class=\"state\">Status: <b>" +
-          EvseClient::status() + "</b></p>";
+          EvseClient::status() + "</b> &middot; Profile: <b>" +
+          EvseManager::profileName() + "</b></p>";
   if (message.length())
     html += String("<p class=\"msg ") + (error ? "err" : "ok") + "\">" +
             htmlEscape(message) + "</p>";
@@ -197,10 +203,25 @@ static void sendEvsePage(int code, const String &message, bool error) {
           "<input name=\"serial\" inputmode=\"numeric\" maxlength=\"10\" "
           "value=\"" +
           (s.loggerSerial ? String(s.loggerSerial) : String()) +
+          "\"></label>"
+          "<label>Maximum power, W <small>(" +
+          String(EVSE_MIN_POWER_W) + "-" + String(EVSE_RATED_POWER_W) +
+          "; what the car and the wiring can take)</small>"
+          "<input name=\"max\" type=\"number\" required min=\"" +
+          String(EVSE_MIN_POWER_W) + "\" max=\"" + String(EVSE_RATED_POWER_W) +
+          "\" value=\"" + String(EvseManager::maxPower()) +
+          "\"></label>"
+          "<label>Local only: stop at house battery, % "
+          "<small>(keep it above the battery levels set in the inverter)"
+          "</small><input name=\"soc\" type=\"number\" required min=\"5\" "
+          "max=\"95\" value=\"" +
+          String(EvseManager::minSoc()) +
           "\"></label><button>Save</button></form>"
           "<p class=\"state\">For the Deye SUN-EVSE22K01, on the same network. "
-          "The charger is only read, never controlled. Give it a fixed IP in "
-          "the router.</p></main></body></html>";
+          "Give it a fixed IP in the router. The charging profile is chosen on "
+          "the dashboard, under EV Charging, for one session at a time; the default is Free "
+          "charging, at the maximum power above. Choose it before removing the "
+          "charger here: the charger keeps the last limit, which may be 0.</p></main></body></html>";
   HttpServer.sendHeader("Cache-Control", "no-store");
   HttpServer.send(code, "text/html; charset=utf-8", html);
 }
@@ -229,10 +250,31 @@ static void handleEvseSave() {
   if (!serialOk || (host.length() && serial == 0))
     return sendEvsePage(400, "Invalid logger serial: digits only.", true);
 
-  EvseClient::setSettings(host, (uint32_t)serial);
-  NetworkManager::publishEvseDiscovery();
+  long maxPower = HttpServer.arg("max").toInt();
+  if (maxPower < EVSE_MIN_POWER_W || maxPower > EVSE_RATED_POWER_W)
+    return sendEvsePage(400,
+                        "Maximum power must be " + String(EVSE_MIN_POWER_W) +
+                            "-" + String(EVSE_RATED_POWER_W) + " W.",
+                        true);
+  long minSoc = HttpServer.arg("soc").toInt();
+  if (minSoc < 5 || minSoc > 95)
+    return sendEvsePage(400, "The battery level must be 5-95 %.", true);
+
+  EvseManager::setLimits(maxPower, minSoc);
+  EvseSettings old = EvseClient::settings();
+  if (host != old.host || (uint32_t)serial != old.loggerSerial) {
+    EvseClient::setSettings(host, (uint32_t)serial);
+    NetworkManager::publishEvseDiscovery();
+  }
   HttpServer.sendHeader("Location", "/evse?saved=1");
   HttpServer.send(303);
+}
+
+static void handleEvseProfile() {
+  if (!EvseClient::enabled() ||
+      !EvseManager::setProfile(HttpServer.arg("profile")))
+    return HttpServer.send(400, "text/plain", "Unknown profile or no charger.");
+  HttpServer.send(204);
 }
 
 static void handleUpdatePage() {
@@ -330,6 +372,7 @@ void WebUi::begin() {
   HttpServer.on("/mqtt/reset", HTTP_POST, handleMqttReset);
   HttpServer.on("/evse", HTTP_GET, handleEvsePage);
   HttpServer.on("/evse", HTTP_POST, handleEvseSave);
+  HttpServer.on("/evse/profile", HTTP_POST, handleEvseProfile);
   HttpServer.on("/update", HTTP_GET, handleUpdatePage);
   HttpServer.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
 }

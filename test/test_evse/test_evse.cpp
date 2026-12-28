@@ -79,12 +79,32 @@ int main() {
   }
 
   // Known-good Modbus request bytes, and a valid V5 envelope
-  uint8_t req[READ_REQUEST_LEN];
-  buildRead(req, SERIAL_NO, 0x1234, 0, EVSE_REG_COUNT);
+  uint8_t req[MAX_FRAME];
+  size_t len = buildRead(req, SERIAL_NO, 0x1234, 0, EVSE_REG_COUNT);
   const uint8_t modbus[] = {0x03, 0x03, 0x00, 0x00, 0x00, 0x40, 0x45, 0xD8};
   assert(!memcmp(req + HEADER_LEN + REQUEST_PREFIX, modbus, sizeof(modbus)));
-  assert(frameLength(req) == sizeof(req) && req[sizeof(req) - 1] == 0x15);
-  assert(req[sizeof(req) - 2] == checksum(req + 1, sizeof(req) - 3));
+  assert(len == 36 && frameLength(req) == len && req[len - 1] == 0x15);
+  assert(req[len - 2] == checksum(req + 1, len - 3));
+
+  // Write: 9000 W into the limit register, and the charger's confirmation
+  len = buildWrite(req, SERIAL_NO, 0x1234, EVSE_REG_POWER_LIMIT, 9000);
+  const uint8_t write[] = {0x03, 0x10, 0x00, 0x12, 0x00, 0x01, 0x02, 0x23, 0x28};
+  const uint8_t *mb = req + HEADER_LEN + REQUEST_PREFIX;
+  assert(len == 39 && !memcmp(mb, write, sizeof(write)));
+  assert(crc16(mb, 9) == (mb[9] | (mb[10] << 8)));
+
+  std::vector<uint8_t> ack(good.begin(), good.begin() + HEADER_LEN + REPLY_PREFIX);
+  ack[1] = REPLY_PREFIX + 8;
+  const uint8_t confirm[] = {EVSE_REPLY_ID, 0x10, 0x00, 0x12, 0x00, 0x01};
+  ack.insert(ack.end(), confirm, confirm + sizeof(confirm));
+  uint16_t crc = crc16(confirm, sizeof(confirm));
+  ack.push_back(crc & 0xFF);
+  ack.push_back(crc >> 8);
+  ack.push_back(checksum(&ack[1], ack.size() - 1));
+  ack.push_back(0x15);
+  assert(parseWrite(ack.data(), ack.size(), SERIAL_NO, 0x1234, 0x12));
+  assert(!parseWrite(ack.data(), ack.size(), SERIAL_NO, 0x1234, 0x13));
+  assert(!parseWrite(good.data(), good.size(), SERIAL_NO, 0x1234, 0x12));
 
   puts("EVSE protocol tests passed");
 }

@@ -45,6 +45,10 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     color: var(--text); font-size: .95rem; border-radius: 10px; cursor: pointer;
   }
   nav button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  @media (max-width: 480px) {
+    header { flex-wrap: wrap; gap: 8px; }
+    nav.four { display: grid; grid-template-columns: 1fr 1fr; }
+  }
   main { max-width: 900px; margin: 0 auto; padding: 16px 18px 28px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
   .card {
@@ -65,6 +69,8 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   td:first-child { font-size: .9rem; color: var(--muted); }
   tr:last-child td { border-bottom: 0; }
   td .unit { font-size: .8rem; margin-left: 3px; }
+  select { width: 100%; margin-top: 10px; padding: 8px; font-size: .95rem; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg); color: var(--text); }
   .notes ul { font-size: .85rem; color: var(--muted); margin: 6px 0 14px; padding-left: 18px; line-height: 1.5; }
   .notes ul:last-child { margin-bottom: 0; }
   .stale .value, .stale td { opacity: .45; }
@@ -73,13 +79,14 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <h1>Deye Hub <a class="setup" href="/wifi">WiFi</a><a class="setup" href="/mqtt">MQTT</a><a class="setup" href="/update">Update</a></h1>
+  <h1>Deye Hub <a class="setup" href="/wifi">WiFi</a><a class="setup" href="/mqtt">MQTT</a><a class="setup" href="/evse">Charger</a><a class="setup" href="/update">Update</a></h1>
   <div class="status"><span id="dot" class="dot"></span><span id="status">Connecting…</span></div>
 </header>
-<nav>
+<nav id="tabs">
   <button id="tab-power" class="active" onclick="show('power')">Power</button>
   <button id="tab-energy" onclick="show('energy')">Energy Today</button>
   <button id="tab-phases" onclick="show('phases')">Phases</button>
+  <button id="tab-ev" class="ev-only hidden" onclick="show('ev')">EV Charging</button>
 </nav>
 <main id="main">
   <section id="sec-power">
@@ -109,10 +116,10 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
       <div class="value"><span id="sell">–</span><span class="unit" id="sell-u">W</span></div>
       <div class="sub"></div>
     </div>
-    <div id="ev-card" class="card hidden" style="--c: var(--ev)">
+    <div id="ev-card" class="card ev-only hidden" style="--c: var(--ev)">
       <div class="label">EV charger</div>
       <div class="value"><span id="ev">–</span><span class="unit" id="ev-u">W</span></div>
-      <div class="sub" id="ev-sub"></div>
+      <div class="sub"></div>
     </div>
    </div>
   </section>
@@ -141,7 +148,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
       <div class="label">Sold</div>
       <div class="value"><span id="e-sell">–</span><span class="unit">kWh</span></div>
     </div>
-    <div id="e-ev-card" class="card hidden" style="--c: var(--ev)">
+    <div class="card ev-only hidden" style="--c: var(--ev)">
       <div class="label">EV charged</div>
       <div class="value"><span id="e-ev">–</span><span class="unit">kWh</span></div>
     </div>
@@ -175,11 +182,52 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
      </ul>
      <div class="label">Remarks</div>
      <ul>
+       <li class="ev-only hidden">The EV charger is part of the load: do not add it again.</li>
        <li>Currents do not add up exactly, because they are not in phase with each other.</li>
        <li>The inverter does not measure the load current. The estimate leaves out reactive current, so the real value can be higher.</li>
        <li>Reactive power has no sign here (inductive or capacitive) and is imprecise at low currents.</li>
        <li>The inverter can draw from one phase and supply another, which evens out the grid power.</li>
        <li>For buying or selling, go by the sign of the grid power, not of the current.</li>
+     </ul>
+   </div>
+  </section>
+  <section id="sec-ev" class="hidden">
+   <div class="grid">
+    <div class="card" style="--c: var(--ev)">
+      <div class="label">Profile</div>
+      <select id="ev-profile" aria-label="Charging profile" onchange="this.blur(); setProfile(this.value)">
+        <option>Free charging</option>
+        <option>Solar only</option>
+        <option>Local only</option>
+      </select>
+      <div class="sub" id="ev-status"></div>
+    </div>
+    <div class="card ev-only" style="--c: var(--ev)">
+      <div class="label">Power</div>
+      <div class="value"><span id="c-ev">–</span><span class="unit" id="c-ev-u">W</span></div>
+      <div class="sub" id="ev-state"></div>
+    </div>
+    <div class="card ev-only" style="--c: var(--ev)">
+      <div class="label">Limit</div>
+      <div class="value"><span id="ev-limit">–</span><span class="unit" id="ev-limit-u">W</span></div>
+    </div>
+    <div class="card ev-only" style="--c: var(--ev)">
+      <div class="label">Charged today</div>
+      <div class="value"><span id="c-today">–</span><span class="unit">kWh</span></div>
+      <div class="sub">All time <span id="c-total">–</span> kWh</div>
+    </div>
+   </div>
+   <div class="card table-card ev-only">
+     <div class="label">Per phase</div>
+     <table id="ev-table"></table>
+   </div>
+   <div class="card table-card notes">
+     <div class="label">Profiles</div>
+     <ul>
+       <li>Free charging: maximum power. Can also draw from the house battery and the grid.</li>
+       <li>Solar only: surplus sun, stops when there is not enough.</li>
+       <li>Local only: sun and house battery, no grid.</li>
+       <li>Solar only and Local only last for one session, then it is Free charging again.</li>
      </ul>
    </div>
   </section>
@@ -189,37 +237,45 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   const STALE_MS = 30000;
 
   function show(tab) {
-    for (const t of ['power', 'energy', 'phases']) {
+    for (const t of ['power', 'energy', 'phases', 'ev']) {
       // Not the bare name: the browser would scroll to the element matching #tab
       $('sec-' + t).classList.toggle('hidden', t !== tab);
       $('tab-' + t).classList.toggle('active', t === tab);
     }
     location.hash = tab;
   }
-  if (['#energy', '#phases'].includes(location.hash)) show(location.hash.slice(1));
+  if (['#energy', '#phases', '#ev'].includes(location.hash)) show(location.hash.slice(1));
 
   // Per-phase tables: [label, state key with % for the phase, unit, decimals, show "+"]
   const POWER_ROWS = [
     ['Grid', 'external_ct_l%_power', 'W', 0, true],
     ['Inverter', 'inverter_l%_power', 'W', 0, true],
     ['Load', 'load_l%_power', 'W', 0, false],
+    ['EV charger', 'ev_power_l%', 'W', 0, false],
     ['Grid reactive, est.', 'grid_reactive_l%', 'VAr', 0, false],
   ];
   const CURRENT_ROWS = [
     ['Grid', 'grid_current_l%', 'A', 2, false],
     ['Inverter', 'current_l%', 'A', 2, false],
     ['Load, est.', 'load_current_l%', 'A', 2, false],
+    ['EV charger', 'ev_current_l%', 'A', 1, false],
   ];
   const VOLTAGE_ROWS = [
     ['Grid', 'grid_voltage_l%', 'V', 1, false],
     ['Load', 'load_voltage_l%', 'V', 1, false],
+    ['EV charger', 'ev_voltage_l%', 'V', 1, false],
+  ];
+  const EV_ROWS = [
+    ['Power', 'power_l%', 'W', 0, false],
+    ['Current', 'current_l%', 'A', 1, false],
+    ['Voltage', 'voltage_l%', 'V', 1, false],
   ];
   // unitInLabel: "Grid voltage (V)" instead of a unit after every value
   function buildTable(id, rows, unitInLabel) {
     let h = '<tr><th></th><th>L1</th><th>L2</th><th>L3</th></tr>';
     rows.forEach((r, i) => {
       const lbl = unitInLabel ? ` (<span id="${id}-${i}-u">${r[2]}</span>)` : '';
-      h += `<tr><td>${r[0]}${lbl}</td>`;
+      h += `<tr${r[1].startsWith('ev_') ? ' class="ev-only hidden"' : ''}><td>${r[0]}${lbl}</td>`;
       const unit = unitInLabel ? '' : `<span class="unit">${r[2]}</span>`;
       for (const ph of [1, 2, 3]) h += `<td><span id="${id}-${i}-${ph}">–</span>${unit}</td>`;
       h += '</tr>';
@@ -234,7 +290,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
       const unit = $(`${id}-${i}-u`);
       if (unit) unit.textContent = kw ? 'kW' : r[2];
       vals.forEach((v, k) => {
-        const txt = kw ? (v / 1000).toFixed(2) : v.toFixed(r[3]);
+        const txt = Number.isNaN(v) ? '–' : kw ? (v / 1000).toFixed(2) : v.toFixed(r[3]);
         $(`${id}-${i}-${k + 1}`).textContent = (r[4] && Number(txt) > 0 ? '+' : '') + txt;
       });
     });
@@ -242,6 +298,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   buildTable('power-table', POWER_ROWS, true);
   buildTable('current-table', CURRENT_ROWS, true);
   buildTable('voltage-table', VOLTAGE_ROWS, true);
+  buildTable('ev-table', EV_ROWS, true);
 
   // Watts: below 1 kW as W, otherwise kW with 2 decimals
   function power(id, w) {
@@ -249,7 +306,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     if (Math.abs(w) < 1000) { $(id).textContent = w; $(id + '-u').textContent = 'W'; }
     else { $(id).textContent = (w / 1000).toFixed(2); $(id + '-u').textContent = 'kW'; }
   }
-  const kwh = (id, v) => { $(id).textContent = Number(v).toFixed(1); };
+  const kwh = (id, v) => { $(id).textContent = Number.isNaN(v) ? '–' : Number(v).toFixed(1); };
 
   function setStatus(ok, text) {
     $('dot').className = 'dot ' + (ok ? 'ok' : 'bad');
@@ -257,20 +314,47 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     $('main').classList.toggle('stale', !ok);
   }
 
-  // ev is null when no charger is configured: its cards stay hidden
-  function renderEv(ev) {
-    for (const id of ['ev-card', 'e-ev-card']) {
-      $(id).classList.toggle('hidden', !ev);
-      $(id).classList.toggle('stale', !!ev && !ev.online);
+  // Keep showing the choice until the board confirms it
+  let profileHold = 0;
+  async function setProfile(name) {
+    profileHold = Date.now() + 5000;
+    try {
+      const res = await fetch('/evse/profile', { method: 'POST', body: new URLSearchParams({ profile: name }) });
+      if (!res.ok) throw 0;
+    } catch (e) {
+      profileHold = 0;
+      alert('The profile was not changed.');
     }
-    if (!ev) return;
-    const d = ev.data;
-    if (!d) { $('ev').textContent = $('e-ev').textContent = '–'; $('ev-sub').textContent = 'No data yet'; return; }
-    power('ev', d.power);
-    const state = d.state === 'Unknown' ? `State ${d.state_raw}` : d.state;
-    $('ev-sub').textContent = ev.online ? `${state} · limit ${d.power_limit} W`
-      : `Offline · last data ${Math.round(ev.age_ms / 1000)}s ago`;
-    kwh('e-ev', d.energy_today);
+  }
+
+  // ev is null when no charger is configured: everything about it stays hidden
+  function renderEv(ev) {
+    for (const el of document.querySelectorAll('.ev-only')) {
+      el.classList.toggle('hidden', !ev);
+      el.classList.toggle('stale', !!ev && !ev.online);
+    }
+    $('tabs').classList.toggle('four', !!ev);
+    if (!ev) {
+      if (!$('sec-ev').classList.contains('hidden')) show('power');
+      return;
+    }
+    const sel = $('ev-profile');
+    if (ev.profile === sel.value) profileHold = 0;
+    if (Date.now() > profileHold && document.activeElement !== sel) sel.value = ev.profile;
+
+    const d = ev.data || {};
+    for (const id of ['ev', 'c-ev']) {
+      if (ev.data) power(id, d.power);
+      else $(id).textContent = '–';
+    }
+    $('ev-status').textContent = !ev.data ? 'No data from the charger yet'
+      : !ev.online ? `Charger offline · last data ${Math.round(ev.age_ms / 1000)}s ago`
+      : d.profile_status;
+    $('ev-state').textContent = ev.data ? (d.state === 'Unknown' ? `State ${d.state_raw}` : d.state) : '';
+    if (ev.data) power('ev-limit', d.power_limit);
+    for (const id of ['e-ev', 'c-today']) kwh(id, ev.data ? d.energy_today : NaN);
+    $('c-total').textContent = ev.data ? d.energy_total : '–';
+    fillTable('ev-table', EV_ROWS, d);
   }
 
   function render(r) {
@@ -299,6 +383,9 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
       const va = s['grid_voltage_l' + ph] * s['grid_current_l' + ph];
       s['grid_reactive_l' + ph] = Math.sqrt(Math.max(va * va - s[`external_ct_l${ph}_power`] ** 2, 0));
     }
+    const ev = (r.evse && r.evse.data) || {};
+    for (const ph of [1, 2, 3])
+      for (const k of ['power_l', 'current_l', 'voltage_l']) s[`ev_${k}${ph}`] = ev[k + ph];
     fillTable('power-table', POWER_ROWS, s);
     fillTable('current-table', CURRENT_ROWS, s);
     fillTable('voltage-table', VOLTAGE_ROWS, s);

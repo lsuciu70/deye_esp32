@@ -31,3 +31,32 @@
 #define EVSE_STATE_PAUSED 0 // limit set to 0
 #define EVSE_STATE_WAITING 4
 #define EVSE_STATE_CHARGING 11
+
+// ---- Charging profiles (EvseController) ----
+#define EVSE_DEFAULT_MAX_POWER_W 11000 // editable on /evse
+#define EVSE_DEFAULT_MIN_SOC 30        // %, Local only; editable on /evse
+#define EVSE_SOC_HYSTERESIS 5          // %, resume this much above it
+#define EVSE_RATED_POWER_W 22000
+// Three phases at 6 A: below this limit the charger does not go lower
+#define EVSE_MIN_POWER_W 4200
+#define EVSE_START_POWER_W 4500
+#define EVSE_STOP_POWER_W 4000 // it really draws ~3.9 kW at the minimum
+// Local only: house + car, 1 kW under the inverter's 15 kW
+#define EVSE_INVERTER_USABLE_W 14000
+#define EVSE_GRID_TOLERANCE_W 300
+#define EVSE_DEFICIT_TOLERANCE_W 100
+
+#define EVSE_AVERAGE_WEIGHT 0.4f // of the newest reading
+#define EVSE_FIRST_START_DELAY_MS 30000
+#define EVSE_RESTART_DELAY_MS (5UL * 60000UL)
+#define EVSE_GRID_RESTART_DELAY_MS (15UL * 60000UL)
+#define EVSE_GRID_CAP_MS (10UL * 60000UL)
+#define EVSE_STOP_DELAY_MS 30000
+// The car stopped by itself for this long: the session is over
+#define EVSE_SESSION_END_MS (5UL * 60000UL)
+#define EVSE_INVERTER_STALE_MS 60000
+// Every write probably goes to the charger's non-volatile memory: raise the
+// limit rarely and in large steps, lower it when it is needed
+#define EVSE_INCREASE_GAP_MS (5UL * 60000UL)
+#define EVSE_DECREASE_GAP_MS 30000
+#define EVSE_INCREASE_STEP_W 500

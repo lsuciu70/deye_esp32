@@ -14,7 +14,6 @@ constexpr size_t HEADER_LEN = 11;       // start, length, control, sequence, SN
 constexpr size_t REQUEST_PREFIX = 15;   // before the Modbus frame
 constexpr size_t REPLY_PREFIX = 14;     // before the Modbus frame
 constexpr size_t TRAILER_LEN = 2;       // checksum, end
-constexpr size_t READ_REQUEST_LEN = HEADER_LEN + REQUEST_PREFIX + 8 + TRAILER_LEN;
 constexpr size_t MAX_FRAME = 256;
 
 inline uint16_t crc16(const uint8_t *d, size_t len) {
@@ -34,11 +33,12 @@ inline uint8_t checksum(const uint8_t *d, size_t len) {
   return sum;
 }
 
-// Builds a "read holding registers" request; out holds READ_REQUEST_LEN bytes
-inline void buildRead(uint8_t *out, uint32_t loggerSerial, uint16_t seq,
-                      uint16_t start, uint16_t count) {
-  constexpr size_t payload = REQUEST_PREFIX + 8;
-  memset(out, 0, READ_REQUEST_LEN);
+// Wraps a Modbus request (without its CRC) in out; returns the frame length
+inline size_t buildRequest(uint8_t *out, uint32_t loggerSerial, uint16_t seq,
+                           const uint8_t *modbus, size_t modbusLen) {
+  const size_t payload = REQUEST_PREFIX + modbusLen + 2;
+  const size_t len = HEADER_LEN + payload + TRAILER_LEN;
+  memset(out, 0, len);
   out[0] = 0xA5;
   out[1] = payload;
   out[3] = 0x10; // control code 0x4510: request
@@ -50,18 +50,32 @@ inline void buildRead(uint8_t *out, uint32_t loggerSerial, uint16_t seq,
   out[HEADER_LEN] = 0x02; // frame type: inverter / device data
 
   uint8_t *mb = out + HEADER_LEN + REQUEST_PREFIX;
-  mb[0] = EVSE_SLAVE_ID;
-  mb[1] = 0x03;
-  mb[2] = start >> 8;
-  mb[3] = start & 0xFF;
-  mb[4] = count >> 8;
-  mb[5] = count & 0xFF;
-  uint16_t crc = crc16(mb, 6);
-  mb[6] = crc & 0xFF;
-  mb[7] = crc >> 8;
+  memcpy(mb, modbus, modbusLen);
+  uint16_t crc = crc16(mb, modbusLen);
+  mb[modbusLen] = crc & 0xFF;
+  mb[modbusLen + 1] = crc >> 8;
 
-  out[READ_REQUEST_LEN - 2] = checksum(out + 1, READ_REQUEST_LEN - 3);
-  out[READ_REQUEST_LEN - 1] = 0x15;
+  out[len - 2] = checksum(out + 1, len - 3);
+  out[len - 1] = 0x15;
+  return len;
+}
+
+// "Read holding registers" (function 3)
+inline size_t buildRead(uint8_t *out, uint32_t loggerSerial, uint16_t seq,
+                        uint16_t start, uint16_t count) {
+  const uint8_t mb[] = {EVSE_SLAVE_ID,         0x03,
+                        (uint8_t)(start >> 8), (uint8_t)start,
+                        (uint8_t)(count >> 8), (uint8_t)count};
+  return buildRequest(out, loggerSerial, seq, mb, sizeof(mb));
+}
+
+// "Write multiple registers" (function 16) with a single register
+inline size_t buildWrite(uint8_t *out, uint32_t loggerSerial, uint16_t seq,
+                         uint16_t reg, uint16_t value) {
+  const uint8_t mb[] = {EVSE_SLAVE_ID, 0x10, (uint8_t)(reg >> 8),
+                        (uint8_t)reg,  0x00, 0x01,
+                        0x02,          (uint8_t)(value >> 8), (uint8_t)value};
+  return buildRequest(out, loggerSerial, seq, mb, sizeof(mb));
 }
 
 // Full length of the frame starting at d (needs its first 3 bytes), 0 if it
@@ -71,29 +85,45 @@ inline size_t frameLength(const uint8_t *d) {
   return d[0] == 0xA5 && len <= MAX_FRAME ? len : 0;
 }
 
-// Checks a whole reply to buildRead() and copies out the registers
-inline bool parseRead(const uint8_t *d, size_t len, uint32_t loggerSerial,
-                      uint16_t seq, uint16_t *regs, uint16_t count) {
-  const size_t mbLen = 3 + count * 2 + 2;
-  if (len != HEADER_LEN + REPLY_PREFIX + mbLen + TRAILER_LEN ||
+// Checks a whole reply that should carry modbusLen bytes of Modbus (with CRC).
+// Returns the Modbus part, nullptr if anything is wrong.
+inline const uint8_t *openReply(const uint8_t *d, size_t len,
+                                uint32_t loggerSerial, uint16_t seq,
+                                size_t modbusLen) {
+  if (len != HEADER_LEN + REPLY_PREFIX + modbusLen + TRAILER_LEN ||
       frameLength(d) != len)
-    return false;
+    return nullptr;
   if (d[3] != 0x10 || d[4] != 0x15 || d[5] != (seq & 0xFF))
-    return false;
+    return nullptr;
   for (int i = 0; i < 4; i++)
     if (d[7 + i] != (uint8_t)(loggerSerial >> (8 * i)))
-      return false;
+      return nullptr;
   if (d[len - 1] != 0x15 || d[len - 2] != checksum(d + 1, len - 3))
-    return false;
-
+    return nullptr;
   const uint8_t *mb = d + HEADER_LEN + REPLY_PREFIX;
-  if (mb[0] != EVSE_REPLY_ID || mb[1] != 0x03 || mb[2] != count * 2)
-    return false;
-  if (crc16(mb, mbLen - 2) != (mb[mbLen - 2] | (mb[mbLen - 1] << 8)))
+  if (mb[0] != EVSE_REPLY_ID ||
+      crc16(mb, modbusLen - 2) != (mb[modbusLen - 2] | (mb[modbusLen - 1] << 8)))
+    return nullptr;
+  return mb;
+}
+
+// Reply to buildRead(): copies out the registers
+inline bool parseRead(const uint8_t *d, size_t len, uint32_t loggerSerial,
+                      uint16_t seq, uint16_t *regs, uint16_t count) {
+  const uint8_t *mb = openReply(d, len, loggerSerial, seq, 3 + count * 2 + 2);
+  if (!mb || mb[1] != 0x03 || mb[2] != count * 2)
     return false;
   for (uint16_t i = 0; i < count; i++)
     regs[i] = (mb[3 + i * 2] << 8) | mb[4 + i * 2];
   return true;
+}
+
+// Reply to buildWrite(): the charger confirms the register it wrote
+inline bool parseWrite(const uint8_t *d, size_t len, uint32_t loggerSerial,
+                       uint16_t seq, uint16_t reg) {
+  const uint8_t *mb = openReply(d, len, loggerSerial, seq, 8);
+  return mb && mb[1] == 0x10 && ((mb[2] << 8) | mb[3]) == reg && mb[4] == 0 &&
+         mb[5] == 1;
 }
 
 // regs: all EVSE_REG_COUNT registers from EVSE_REG_START

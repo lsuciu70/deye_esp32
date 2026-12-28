@@ -18,8 +18,8 @@ registers and are not supported as-is.
   page, nothing is sent until one is configured
 - Web dashboard at `http://<ip>/`: live power (PV, battery SOC, load,
   buying, selling) and today's energy
-- Optional: shows a **Deye SUN-EVSE22K01 EV charger** (state, power, energy) on the
-  dashboard and in Home Assistant; read-only, off until set up
+- Optional: a **Deye SUN-EVSE22K01 EV charger** on the dashboard and in Home
+  Assistant, with charging profiles that follow the sun; off until set up
 - WiFi managed by the bundled [LsuWifi](lib/LsuWifi) library: saved networks, optional static IP, fallback access point with a setup page
 - Firmware updates from the browser (`/update`) or over OTA, logs over Telnet
 
@@ -103,10 +103,11 @@ pio run
 
 ### Tests
 
-The EV charger protocol has a test that runs on the PC:
+The EV charger protocol and the charging profiles have tests that run on the PC:
 
 ```sh
 g++ -std=c++17 -Iinclude test/test_evse/test_evse.cpp -o /tmp/test_evse && /tmp/test_evse
+g++ -std=c++17 -Iinclude test/test_evse/test_controller.cpp src/EvseController.cpp -o /tmp/test_controller && /tmp/test_controller
 ```
 
 ## First setup
@@ -189,16 +190,45 @@ answering for 30 s or the board drops off MQTT.
 
 ### EV charger
 
-For a Deye SUN-EVSE22K01 on the same network. The board reads it directly every
-5 s, without the cloud, and never changes its settings.
+For a Deye SUN-EVSE22K01 on the same network, wired to the inverter's **LOAD**
+output. The board talks to it directly every 5 s, without the cloud.
 
 1. Give the charger a fixed IP in the router.
-2. On `http://<ip>/evse` enter that IP and the serial of its **logger** (shown on
-   the charger's own web page; it is not the charger's serial), then **Save**.
+2. On the **Charger** page (`http://<ip>/evse`) enter that IP, the serial of its **logger** (shown on
+   the charger's own web page; it is not the charger's serial) and the maximum
+   power the car and the wiring can take, then **Save**.
+3. That is enough to charge at the maximum power. For anything else choose a
+   profile on the dashboard, under **EV Charging**, or in Home Assistant.
 
-The dashboard then shows the charger, and Home Assistant gets a **Deye EV
-Charger** device (state on `<base>/evse/state`); its sensors become unavailable
-60 s after the last reading. Save an empty IP to turn it off.
+Solar only and Local only last for **one charging session**: once the car has
+charged and then stopped by itself for 5 minutes (full, unplugged or stopped
+from the car), the profile goes back to Free charging. A pause made by the board,
+such as for lack of sun, does not end the session.
+
+| Profile | What it does |
+| --- | --- |
+| Free charging (default) | Sets the maximum power once, then does not interfere. The car can also draw from the house battery, down to the level set in the inverter, and from the grid. |
+| Solar only | Follows the surplus sun. The car comes before charging the house battery; nothing is taken from the battery or the grid. Stops when there is not enough sun. |
+| Local only | Sun and house battery, no grid. Stops when the battery falls to the level set on `/evse` (30 % by default, resumes 5 % higher) or the grid would be needed. |
+
+- The charger cannot go below about 4.2 kW (three phases, 6 A), so charging
+  starts at 4.5 kW available and stops under 4 kW.
+- Changes are not instant: after a cloud or when a large consumer starts, the
+  battery or the grid can help out for up to a minute or so.
+- It starts 30 s after a profile is chosen if there is enough power, and 5 min
+  after power returns (15 min if it had stopped because of the grid). The limit
+  is raised at most every 5 min, to spare the charger's memory.
+- Solar only and Local only stop charging after a minute without inverter data.
+  If the board itself loses power or WiFi, the charger keeps its last limit:
+  the maximum in Free charging, possibly 0 in the middle of the other two.
+- Solar only needs an inverter that sells its surplus. Without selling, a full
+  battery makes it reduce the PV power and the surplus cannot be seen.
+- To remove the charger, choose Free charging first, then save an empty IP.
+  Otherwise its limit may stay at 0.
+
+Home Assistant gets a **Deye EV Charger** device: state on `<base>/evse/state`,
+profile commands on `<base>/evse/profile/set`. Its sensors become unavailable
+60 s after the last reading.
 
 ### Watchdog
 
@@ -216,9 +246,11 @@ while MQTT is disabled.
 | `src/WebUi.cpp`, `include/web_page.h` | Dashboard, `/api/state`, `/mqtt` and `/update` pages |
 | `lib/LsuWifi/` | WiFi manager: saved networks, access point, `/wifi` page |
 | `src/EvseClient.cpp` | EV charger: polling task, settings |
+| `src/EvseController.cpp` | EV charger: charging profiles, decides the limit |
+| `src/EvseManager.cpp` | EV charger: connects the readings, the profile and the settings |
 | `include/EvseProtocol.h` | EV charger: Solarman V5 frames, register decoding |
-| `include/config_evse.h` | EV charger: register addresses, timings |
-| `test/test_evse/` | PC test of the EV charger protocol |
+| `include/config_evse.h` | EV charger: register addresses, thresholds, timings |
+| `test/test_evse/` | PC tests of the EV charger protocol and profiles |
 | `include/config.h` | Pins, MQTT topics, hostname |
 | `include/config_modbus.h` | Modbus register addresses |
 | `scripts/release_name.py` | Creates `release/deye-esp32.v<version>.bin` after a build |

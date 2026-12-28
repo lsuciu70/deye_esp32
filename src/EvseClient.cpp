@@ -1,7 +1,6 @@
 #include "EvseClient.h"
 #include "EvseProtocol.h"
 #include "Logger.h"
-#include <ArduinoJson.h>
 #include <Preferences.h>
 #include <WiFi.h>
 
@@ -18,6 +17,8 @@ static struct {
   unsigned long dataMs = 0;
   uint32_t readings = 0;
   const char *error = nullptr; // of the last attempt, nullptr = it worked
+  int32_t newLimit = -1;       // W to write, -1 = nothing
+  uint32_t writes = 0;
 } shared;
 
 static TaskHandle_t task = nullptr;
@@ -51,55 +52,80 @@ static bool receive(WiFiClient &client, uint8_t *buf, size_t &have, size_t want,
   return true;
 }
 
-// One connection per reading. Returns nullptr on success, else the reason.
-static const char *readCharger(uint32_t ip, uint32_t serial, EvseData &data) {
-  static uint16_t seq = 0;
-  static uint8_t frame[EvseProtocol::MAX_FRAME];
-  static uint16_t regs[EVSE_REG_COUNT];
+static uint16_t seq = 0;
+static uint8_t frame[EvseProtocol::MAX_FRAME];
 
+// Sends the request in frame and receives the reply into it, on a connection
+// of its own. Returns nullptr on success, else the reason.
+static const char *exchange(uint32_t ip, size_t requestLen, size_t &len) {
   WiFiClient client;
   if (!client.connect(IPAddress(ip), EVSE_PORT, EVSE_CONNECT_TIMEOUT_MS))
     return "cannot connect";
 
-  seq++;
-  EvseProtocol::buildRead(frame, serial, seq, EVSE_REG_START, EVSE_REG_COUNT);
   const char *error = nullptr;
-  if (client.write(frame, EvseProtocol::READ_REQUEST_LEN) !=
-      EvseProtocol::READ_REQUEST_LEN) {
+  if (client.write(frame, requestLen) != requestLen) {
     error = "send failed";
   } else {
     unsigned long start = millis();
-    size_t have = 0, len = 0;
+    size_t have = 0;
     if (!receive(client, frame, have, 3, start))
       error = "no reply";
     else if (!(len = EvseProtocol::frameLength(frame)))
       error = "invalid reply";
     else if (!receive(client, frame, have, len, start))
       error = "incomplete reply";
-    else if (!EvseProtocol::parseRead(frame, len, serial, seq, regs,
-                                      EVSE_REG_COUNT))
-      error = "invalid reply";
   }
   client.stop();
-  if (!error)
-    data = EvseProtocol::decode(regs);
   return error;
+}
+
+static const char *readCharger(uint32_t ip, uint32_t serial, EvseData &data) {
+  static uint16_t regs[EVSE_REG_COUNT];
+  size_t len = 0;
+  const char *error =
+      exchange(ip,
+               EvseProtocol::buildRead(frame, serial, ++seq, EVSE_REG_START,
+                                       EVSE_REG_COUNT),
+               len);
+  if (error)
+    return error;
+  if (!EvseProtocol::parseRead(frame, len, serial, seq, regs, EVSE_REG_COUNT))
+    return "invalid reply";
+  data = EvseProtocol::decode(regs);
+  return nullptr;
+}
+
+static bool writeCharger(uint32_t ip, uint32_t serial, uint16_t limit) {
+  size_t len = 0;
+  return !exchange(ip,
+                   EvseProtocol::buildWrite(frame, serial, ++seq,
+                                            EVSE_REG_POWER_LIMIT, limit),
+                   len) &&
+         EvseProtocol::parseWrite(frame, len, serial, seq,
+                                  EVSE_REG_POWER_LIMIT);
 }
 
 static void taskLoop(void *) {
   for (;;) {
     uint32_t ip, serial, generation;
+    int32_t newLimit;
     {
       Lock lock;
       ip = shared.ip;
       serial = shared.loggerSerial;
       generation = shared.generation;
+      newLimit = shared.newLimit;
+      shared.newLimit = -1;
     }
     if (!ip) { // disabled: sleep until the settings change
       ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
       continue;
     }
     if (WiFi.status() == WL_CONNECTED) {
+      if (newLimit >= 0 && writeCharger(ip, serial, newLimit)) {
+        Lock lock;
+        shared.writes++;
+      }
       EvseData data;
       const char *error = readCharger(ip, serial, data);
       Lock lock;
@@ -128,6 +154,7 @@ static void apply(const String &host, uint32_t loggerSerial) {
     shared.loggerSerial = loggerSerial;
     shared.generation++;
     shared.hasData = false;
+    shared.newLimit = -1;
     shared.error = nullptr;
     seenReadings = shared.readings;
   }
@@ -139,7 +166,7 @@ static void apply(const String &host, uint32_t loggerSerial) {
     task = nullptr;
     Logger::logPrintln("[EVSE] Cannot start the task, out of memory.");
   }
-  Logger::logPrintln(on ? "[EVSE] Charger at " + host + ", read-only."
+  Logger::logPrintln(on ? "[EVSE] Charger at " + host + "."
                         : String("[EVSE] No charger configured."));
 }
 
@@ -187,32 +214,21 @@ bool EvseClient::lastData(EvseData &data, unsigned long &ageMs) {
   return true;
 }
 
-String EvseClient::lastDataJson() {
-  EvseData e;
-  unsigned long age;
-  if (!lastData(e, age))
-    return String();
-
-  JsonDocument doc;
-  doc["state"] = EvseProtocol::stateText(e.state);
-  doc["state_raw"] = e.state;
-  doc["stop_reason"] = e.stopReason;
-  doc["power"] = e.power;
-  doc["power_limit"] = e.powerLimit;
-  doc["session_limit"] = e.sessionLimit;
-  doc["energy_today"] = serialized(String(e.energyToday, 1));
-  doc["energy_total"] = e.energyTotal;
-  for (int i = 0; i < 3; i++) {
-    String phase = "_l" + String(i + 1);
-    doc["power" + phase] = e.phasePower[i];
-    doc["current" + phase] = serialized(String(e.current[i], 1));
-    doc["voltage" + phase] = serialized(String(e.inputVolt[i], 1));
+void EvseClient::writeLimit(uint16_t watts) {
+  if (watts != 0 && (watts < EVSE_MIN_POWER_W || watts > EVSE_RATED_POWER_W))
+    return;
+  {
+    Lock lock;
+    if (!shared.ip)
+      return;
+    shared.newLimit = watts;
   }
-  doc["relay1_temperature"] = e.relayTemp[0];
-  doc["relay2_temperature"] = e.relayTemp[1];
-  String out;
-  serializeJson(doc, out);
-  return out;
+  xTaskNotifyGive(task);
+}
+
+uint32_t EvseClient::writeCount() {
+  Lock lock;
+  return shared.writes;
 }
 
 String EvseClient::status() {

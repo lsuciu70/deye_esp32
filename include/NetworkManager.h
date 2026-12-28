@@ -14,7 +14,8 @@ public:
   static void begin();
   static void loop();
   static void publishState(const InverterData &data);
-  // EV charger: state on <base>/evse/state. The discovery call removes the
+  // EV charger: state on <base>/evse/state, profile
+  // chosen on <base>/evse/profile/set. The discovery call removes the
   // sensors from Home Assistant when no charger is configured.
   static void publishEvseState();
   static void publishEvseDiscovery();

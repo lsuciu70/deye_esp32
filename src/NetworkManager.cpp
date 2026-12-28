@@ -1,5 +1,6 @@
 #include "NetworkManager.h"
 #include "EvseClient.h"
+#include "EvseManager.h"
 #include "Logger.h"
 #include "WebUi.h"
 #include "config.h"
@@ -35,12 +36,26 @@ char mqttBase[97] = MQTT_DEFAULT_BASE_TOPIC;
 char stateTopic[112] = "";
 char availabilityTopic[112] = "";
 char evseTopic[112] = "";
+char evseProfileTopic[120] = "";
 
 static void buildTopics() {
   snprintf(stateTopic, sizeof(stateTopic), "%s/state", mqttBase);
   snprintf(availabilityTopic, sizeof(availabilityTopic), "%s/availability",
            mqttBase);
   snprintf(evseTopic, sizeof(evseTopic), "%s/evse/state", mqttBase);
+  snprintf(evseProfileTopic, sizeof(evseProfileTopic), "%s/evse/profile/set",
+           mqttBase);
+}
+
+// Runs inside MqttClient.loop(): must not publish (shared buffer)
+static void onMqttMessage(char *topic, uint8_t *payload, unsigned int length) {
+  if (strcmp(topic, evseProfileTopic) != 0 || length > 32)
+    return;
+  String name;
+  for (unsigned int i = 0; i < length; i++)
+    name += (char)payload[i];
+  if (EvseClient::enabled() && !EvseManager::setProfile(name))
+    Logger::logPrintln("[EVSE] Unknown profile received over MQTT.");
 }
 
 // Leave the broker cleanly: a clean disconnect does not fire the LWT, so mark
@@ -77,6 +92,7 @@ void NetworkManager::begin() {
   loadMqttSettings();
   MqttClient.setServer(mqttHost, mqttPort);
   MqttClient.setBufferSize(2048);
+  MqttClient.setCallback(onMqttMessage);
   lastSuccessfulPublishMs = millis();
 }
 
@@ -529,9 +545,17 @@ void NetworkManager::publishState(const InverterData &data) {
 }
 
 void NetworkManager::publishEvseState() {
-  String json = EvseClient::lastDataJson();
+  String json = EvseManager::stateJson();
   if (json.length() && MqttClient.connected())
     MqttClient.publish(evseTopic, json.c_str());
+}
+
+static void addEvseDevice(JsonDocument &doc) {
+  JsonObject dev = doc["dev"].to<JsonObject>();
+  dev["ids"][0] = "deye_hub_evse";
+  dev["name"] = "Deye EV Charger";
+  dev["mf"] = "Deye";
+  dev["mdl"] = "SUN-EVSE22K01";
 }
 
 void NetworkManager::publishEvseDiscovery() {
@@ -562,6 +586,8 @@ void NetworkManager::publishEvseDiscovery() {
        "measurement", true},
       {"Relay 2 Temperature", "relay2_temperature", "°C", "temperature",
        "measurement", true},
+      {"Profile Status", "profile_status", "", "", "", false},
+      {"Limit Writes", "limit_writes", "", "", "total_increasing", true},
       {"State Raw", "state_raw", "", "", "", true},
       {"Last Stop Reason Raw", "stop_reason", "", "", "", true},
   };
@@ -587,13 +613,29 @@ void NetworkManager::publishEvseDiscovery() {
         doc["stat_cla"] = s.stateClass;
       if (s.diagnostic)
         doc["ent_cat"] = "diagnostic";
-      JsonObject dev = doc["dev"].to<JsonObject>();
-      dev["ids"][0] = "deye_hub_evse";
-      dev["name"] = "Deye EV Charger";
-      dev["mf"] = "Deye";
-      dev["mdl"] = "SUN-EVSE22K01";
+      addEvseDevice(doc);
       serializeJson(doc, payload);
     }
     MqttClient.publish(topic.c_str(), payload.c_str(), true);
   }
+
+  // Charging profile, selectable in Home Assistant
+  String payload;
+  if (enabled) {
+    JsonDocument doc;
+    doc["name"] = "Charging Profile";
+    doc["uniq_id"] = "deye_hub_evse_profile";
+    doc["stat_t"] = evseTopic;
+    doc["val_tpl"] = "{{ value_json.profile }}";
+    doc["cmd_t"] = evseProfileTopic;
+    for (const char *name : {"Free charging", "Solar only", "Local only"})
+      doc["options"].add(name);
+    addEvseDevice(doc);
+    serializeJson(doc, payload);
+    MqttClient.subscribe(evseProfileTopic);
+  } else {
+    MqttClient.unsubscribe(evseProfileTopic);
+  }
+  MqttClient.publish("homeassistant/select/deye_hub/evse_profile/config",
+                     payload.c_str(), true);
 }
