@@ -20,7 +20,8 @@ registers and are not supported as-is.
   buying, selling) and today's energy
 - Optional: a **Deye SUN-EVSE22K01 EV charger** on the dashboard and in Home
   Assistant, with charging profiles that follow the sun; off until set up
-- WiFi managed by the bundled [LsuWifi](lib/LsuWifi) library: saved networks, optional static IP, fallback access point with a setup page
+- WiFi setup from the browser: saved networks, optional static IP, fallback
+  access point (LsuWifi library, included in [`lib/LsuWifi`](lib/LsuWifi))
 - Firmware updates from the browser (`/update`) or over OTA, logs over Telnet
 
 ## Hardware
