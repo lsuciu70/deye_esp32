@@ -18,6 +18,8 @@ registers and are not supported as-is.
   page, nothing is sent until one is configured
 - Web dashboard at `http://<ip>/`: live power (PV, battery SOC, load,
   buying, selling) and today's energy
+- Optional: shows a **Deye SUN-EVSE22K01 EV charger** (state, power, energy) on the
+  dashboard and in Home Assistant; read-only, off until set up
 - WiFi managed by the bundled [LsuWifi](lib/LsuWifi) library: saved networks, optional static IP, fallback access point with a setup page
 - Firmware updates from the browser (`/update`) or over OTA, logs over Telnet
 
@@ -99,6 +101,14 @@ build. The WiFi library (LsuWifi v0.4.1 with small changes: hostname, page heade
 pio run
 ```
 
+### Tests
+
+The EV charger protocol has a test that runs on the PC:
+
+```sh
+g++ -std=c++17 -Iinclude test/test_evse/test_evse.cpp -o /tmp/test_evse && /tmp/test_evse
+```
+
 ## First setup
 
 1. **Optional:** adjust [`include/config.h`](include/config.h):
@@ -143,6 +153,7 @@ Each page has a reset button that deletes its settings:
 | State as JSON | `http://<ip>/api/state` |
 | WiFi setup | `http://<ip>/wifi` |
 | MQTT setup | `http://<ip>/mqtt` |
+| EV charger setup | `http://<ip>/evse` |
 | Firmware update | `http://<ip>/update` |
 | Logs | `telnet <ip>` (port 23), or the USB serial monitor at 115200 |
 | OTA update | `pio run -t upload` (uses `upload_port`) |
@@ -176,6 +187,19 @@ automatically (discovery prefix `homeassistant`) under the device
 **Deye Inverter Bridge**. They become unavailable when the inverter stops
 answering for 30 s or the board drops off MQTT.
 
+### EV charger
+
+For a Deye SUN-EVSE22K01 on the same network. The board reads it directly every
+5 s, without the cloud, and never changes its settings.
+
+1. Give the charger a fixed IP in the router.
+2. On `http://<ip>/evse` enter that IP and the serial of its **logger** (shown on
+   the charger's own web page; it is not the charger's serial), then **Save**.
+
+The dashboard then shows the charger, and Home Assistant gets a **Deye EV
+Charger** device (state on `<base>/evse/state`); its sensors become unavailable
+60 s after the last reading. Save an empty IP to turn it off.
+
 ### Watchdog
 
 If no MQTT state is published for 15 minutes while connected to WiFi with a
@@ -191,6 +215,10 @@ while MQTT is disabled.
 | `src/NetworkManager.cpp` | WiFi (LsuWifi), MQTT, discovery, OTA, Telnet |
 | `src/WebUi.cpp`, `include/web_page.h` | Dashboard, `/api/state`, `/mqtt` and `/update` pages |
 | `lib/LsuWifi/` | WiFi manager: saved networks, access point, `/wifi` page |
+| `src/EvseClient.cpp` | EV charger: polling task, settings |
+| `include/EvseProtocol.h` | EV charger: Solarman V5 frames, register decoding |
+| `include/config_evse.h` | EV charger: register addresses, timings |
+| `test/test_evse/` | PC test of the EV charger protocol |
 | `include/config.h` | Pins, MQTT topics, hostname |
 | `include/config_modbus.h` | Modbus register addresses |
 | `scripts/release_name.py` | Creates `release/deye-esp32.v<version>.bin` after a build |

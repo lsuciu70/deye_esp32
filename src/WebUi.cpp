@@ -1,4 +1,5 @@
 #include "WebUi.h"
+#include "EvseClient.h"
 #include "Logger.h"
 #include "NetworkManager.h"
 #include "config.h"
@@ -17,7 +18,7 @@ static void handleRoot() {
 static void handleState() {
   const char *state = NetworkManager::lastStateJson();
   String body;
-  body.reserve(strlen(state) + 64);
+  body.reserve(strlen(state) + 640);
   body += "{\"online\":";
   body += NetworkManager::isInverterOnline() ? "true" : "false";
   body += ",\"mqtt\":\"";
@@ -27,6 +28,21 @@ static void handleState() {
   body += state[0] ? String(millis() - NetworkManager::lastStateMs()) : "-1";
   body += ",\"state\":";
   body += state[0] ? state : "null";
+  body += ",\"evse\":";
+  if (EvseClient::enabled()) {
+    EvseData data;
+    unsigned long age;
+    bool hasData = EvseClient::lastData(data, age);
+    body += "{\"online\":";
+    body += EvseClient::online() ? "true" : "false";
+    body += ",\"age_ms\":";
+    body += hasData ? String(age) : "-1";
+    body += ",\"data\":";
+    body += hasData ? EvseClient::lastDataJson() : "null";
+    body += "}";
+  } else {
+    body += "null";
+  }
   body += "}";
   HttpServer.sendHeader("Cache-Control", "no-store");
   HttpServer.send(200, "application/json", body);
@@ -161,6 +177,64 @@ static void handleMqttSave() {
   HttpServer.send(303);
 }
 
+static void sendEvsePage(int code, const String &message, bool error) {
+  EvseSettings s = EvseClient::settings();
+  String html;
+  html.reserve(4500);
+  html += FPSTR(FORM_PAGE_HEAD);
+  html += "<h1>EV charger</h1><p class=\"state\">Status: <b>" +
+          EvseClient::status() + "</b></p>";
+  if (message.length())
+    html += String("<p class=\"msg ") + (error ? "err" : "ok") + "\">" +
+            htmlEscape(message) + "</p>";
+  html += "<form method=\"post\" action=\"/evse\">"
+          "<label>IP address <small>(empty = no charger)</small>"
+          "<input name=\"host\" maxlength=\"15\" value=\"" +
+          htmlEscape(s.host) +
+          "\"></label>"
+          "<label>Logger serial <small>(on the charger's own web page; not the "
+          "charger's serial)</small>"
+          "<input name=\"serial\" inputmode=\"numeric\" maxlength=\"10\" "
+          "value=\"" +
+          (s.loggerSerial ? String(s.loggerSerial) : String()) +
+          "\"></label><button>Save</button></form>"
+          "<p class=\"state\">For the Deye SUN-EVSE22K01, on the same network. "
+          "The charger is only read, never controlled. Give it a fixed IP in "
+          "the router.</p></main></body></html>";
+  HttpServer.sendHeader("Cache-Control", "no-store");
+  HttpServer.send(code, "text/html; charset=utf-8", html);
+}
+
+static void handleEvsePage() {
+  sendEvsePage(200, HttpServer.hasArg("saved") ? "Saved." : "", false);
+}
+
+static void handleEvseSave() {
+  String host = HttpServer.arg("host");
+  host.trim();
+  String serialText = HttpServer.arg("serial");
+  serialText.trim();
+
+  uint64_t serial = 0;
+  bool serialOk = serialText.length() <= 10;
+  for (char c : serialText) {
+    serialOk = serialOk && isDigit(c);
+    serial = serial * 10 + (c - '0');
+  }
+  serialOk = serialOk && serial <= UINT32_MAX;
+
+  IPAddress ip;
+  if (host.length() && (!ip.fromString(host) || (uint32_t)ip == 0))
+    return sendEvsePage(400, "Invalid IP address.", true);
+  if (!serialOk || (host.length() && serial == 0))
+    return sendEvsePage(400, "Invalid logger serial: digits only.", true);
+
+  EvseClient::setSettings(host, (uint32_t)serial);
+  NetworkManager::publishEvseDiscovery();
+  HttpServer.sendHeader("Location", "/evse?saved=1");
+  HttpServer.send(303);
+}
+
 static void handleUpdatePage() {
   String html;
   html.reserve(5000);
@@ -254,6 +328,8 @@ void WebUi::begin() {
   HttpServer.on("/mqtt", HTTP_GET, handleMqttPage);
   HttpServer.on("/mqtt", HTTP_POST, handleMqttSave);
   HttpServer.on("/mqtt/reset", HTTP_POST, handleMqttReset);
+  HttpServer.on("/evse", HTTP_GET, handleEvsePage);
+  HttpServer.on("/evse", HTTP_POST, handleEvseSave);
   HttpServer.on("/update", HTTP_GET, handleUpdatePage);
   HttpServer.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
 }

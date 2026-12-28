@@ -1,4 +1,5 @@
 #include "NetworkManager.h"
+#include "EvseClient.h"
 #include "Logger.h"
 #include "WebUi.h"
 #include "config.h"
@@ -33,11 +34,13 @@ char mqttPass[65] = "";
 char mqttBase[97] = MQTT_DEFAULT_BASE_TOPIC;
 char stateTopic[112] = "";
 char availabilityTopic[112] = "";
+char evseTopic[112] = "";
 
 static void buildTopics() {
   snprintf(stateTopic, sizeof(stateTopic), "%s/state", mqttBase);
   snprintf(availabilityTopic, sizeof(availabilityTopic), "%s/availability",
            mqttBase);
+  snprintf(evseTopic, sizeof(evseTopic), "%s/evse/state", mqttBase);
 }
 
 // Leave the broker cleanly: a clean disconnect does not fire the LWT, so mark
@@ -111,6 +114,7 @@ void NetworkManager::loop() {
                                availabilityTopic, 0, true, "offline")) {
           Logger::logPrintln(" SUCCESS.");
           publishDiscoveryConfigs();
+          publishEvseDiscovery();
           publishAvailability();
         } else {
           Logger::logPrintln(" FAILED.");
@@ -521,5 +525,75 @@ void NetworkManager::publishState(const InverterData &data) {
 
   if (MqttClient.connected() && MqttClient.publish(stateTopic, stateJson)) {
     lastSuccessfulPublishMs = millis();
+  }
+}
+
+void NetworkManager::publishEvseState() {
+  String json = EvseClient::lastDataJson();
+  if (json.length() && MqttClient.connected())
+    MqttClient.publish(evseTopic, json.c_str());
+}
+
+void NetworkManager::publishEvseDiscovery() {
+  if (!MqttClient.connected())
+    return;
+  struct Sensor {
+    const char *name, *key, *unit, *deviceClass, *stateClass;
+    bool diagnostic;
+  };
+  static const Sensor SENSORS[] = {
+      {"State", "state", "", "", "", false},
+      {"Charging Power", "power", "W", "power", "measurement", false},
+      {"Power Limit", "power_limit", "W", "power", "measurement", false},
+      {"Energy Today", "energy_today", "kWh", "energy", "total_increasing",
+       false},
+      {"Total Energy", "energy_total", "kWh", "energy", "total_increasing",
+       false},
+      {"Power L1", "power_l1", "W", "power", "measurement", false},
+      {"Power L2", "power_l2", "W", "power", "measurement", false},
+      {"Power L3", "power_l3", "W", "power", "measurement", false},
+      {"Current L1", "current_l1", "A", "current", "measurement", false},
+      {"Current L2", "current_l2", "A", "current", "measurement", false},
+      {"Current L3", "current_l3", "A", "current", "measurement", false},
+      {"Voltage L1", "voltage_l1", "V", "voltage", "measurement", false},
+      {"Voltage L2", "voltage_l2", "V", "voltage", "measurement", false},
+      {"Voltage L3", "voltage_l3", "V", "voltage", "measurement", false},
+      {"Relay 1 Temperature", "relay1_temperature", "°C", "temperature",
+       "measurement", true},
+      {"Relay 2 Temperature", "relay2_temperature", "°C", "temperature",
+       "measurement", true},
+      {"State Raw", "state_raw", "", "", "", true},
+      {"Last Stop Reason Raw", "stop_reason", "", "", "", true},
+  };
+  const bool enabled = EvseClient::enabled();
+  for (const Sensor &s : SENSORS) {
+    String id = String("deye_hub_evse_") + s.key;
+    String topic = "homeassistant/sensor/deye_hub/evse_" + String(s.key) +
+                   "/config";
+    String payload; // empty = remove the sensor
+    if (enabled) {
+      JsonDocument doc;
+      doc["name"] = s.name;
+      doc["uniq_id"] = id;
+      doc["stat_t"] = evseTopic;
+      doc["val_tpl"] = String("{{ value_json.") + s.key + " }}";
+      // Unavailable when readings stop, whether the charger or the hub is off
+      doc["exp_aft"] = 60;
+      if (s.unit[0])
+        doc["unit_of_meas"] = s.unit;
+      if (s.deviceClass[0])
+        doc["dev_cla"] = s.deviceClass;
+      if (s.stateClass[0])
+        doc["stat_cla"] = s.stateClass;
+      if (s.diagnostic)
+        doc["ent_cat"] = "diagnostic";
+      JsonObject dev = doc["dev"].to<JsonObject>();
+      dev["ids"][0] = "deye_hub_evse";
+      dev["name"] = "Deye EV Charger";
+      dev["mf"] = "Deye";
+      dev["mdl"] = "SUN-EVSE22K01";
+      serializeJson(doc, payload);
+    }
+    MqttClient.publish(topic.c_str(), payload.c_str(), true);
   }
 }

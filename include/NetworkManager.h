@@ -14,6 +14,10 @@ public:
   static void begin();
   static void loop();
   static void publishState(const InverterData &data);
+  // EV charger: state on <base>/evse/state. The discovery call removes the
+  // sensors from Home Assistant when no charger is configured.
+  static void publishEvseState();
+  static void publishEvseDiscovery();
   static void writeTelnet(const String &text);
   // Lightweight servicing (OTA, MQTT keepalive, Telnet accept) that is safe to
   // call while blocked waiting on Modbus. Never (re)connects MQTT.

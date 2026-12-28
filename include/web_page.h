@@ -13,14 +13,14 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   :root { color-scheme: light dark;
     --bg: #f4f5f7; --card: #ffffff; --text: #1c1e21; --muted: #6b7280;
     --border: #e3e5e8; --accent: #2563eb;
-    --pv: #d97706; --bat: #059669; --load: #7c3aed; --buy: #dc2626; --sell: #0891b2;
+    --pv: #d97706; --bat: #059669; --load: #7c3aed; --buy: #dc2626; --sell: #0891b2; --ev: #db2777;
     --ok: #16a34a; --bad: #dc2626;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #111315; --card: #1b1e21; --text: #e8eaed; --muted: #9aa0a6;
       --border: #2c3035; --accent: #60a5fa;
-      --pv: #fbbf24; --bat: #34d399; --load: #a78bfa; --buy: #f87171; --sell: #22d3ee;
+      --pv: #fbbf24; --bat: #34d399; --load: #a78bfa; --buy: #f87171; --sell: #22d3ee; --ev: #f472b6;
       --ok: #4ade80; --bad: #f87171;
     }
   }
@@ -109,6 +109,11 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
       <div class="value"><span id="sell">–</span><span class="unit" id="sell-u">W</span></div>
       <div class="sub"></div>
     </div>
+    <div id="ev-card" class="card hidden" style="--c: var(--ev)">
+      <div class="label">EV charger</div>
+      <div class="value"><span id="ev">–</span><span class="unit" id="ev-u">W</span></div>
+      <div class="sub" id="ev-sub"></div>
+    </div>
    </div>
   </section>
   <section id="sec-energy" class="grid hidden">
@@ -135,6 +140,10 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     <div class="card" style="--c: var(--sell)">
       <div class="label">Sold</div>
       <div class="value"><span id="e-sell">–</span><span class="unit">kWh</span></div>
+    </div>
+    <div id="e-ev-card" class="card hidden" style="--c: var(--ev)">
+      <div class="label">EV charged</div>
+      <div class="value"><span id="e-ev">–</span><span class="unit">kWh</span></div>
     </div>
   </section>
   <section id="sec-phases" class="hidden">
@@ -248,7 +257,24 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     $('main').classList.toggle('stale', !ok);
   }
 
+  // ev is null when no charger is configured: its cards stay hidden
+  function renderEv(ev) {
+    for (const id of ['ev-card', 'e-ev-card']) {
+      $(id).classList.toggle('hidden', !ev);
+      $(id).classList.toggle('stale', !!ev && !ev.online);
+    }
+    if (!ev) return;
+    const d = ev.data;
+    if (!d) { $('ev').textContent = $('e-ev').textContent = '–'; $('ev-sub').textContent = 'No data yet'; return; }
+    power('ev', d.power);
+    const state = d.state === 'Unknown' ? `State ${d.state_raw}` : d.state;
+    $('ev-sub').textContent = ev.online ? `${state} · limit ${d.power_limit} W`
+      : `Offline · last data ${Math.round(ev.age_ms / 1000)}s ago`;
+    kwh('e-ev', d.energy_today);
+  }
+
   function render(r) {
+    renderEv(r.evse);
     const s = r.state;
     if (!s) { setStatus(false, 'Waiting for inverter data…'); return; }
 
@@ -308,7 +334,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 </html>
 )HTML";
 
-// Shared head and styles of the /mqtt and /update pages
+// Shared head and styles of the /mqtt, /evse and /update pages
 static const char FORM_PAGE_HEAD[] PROGMEM = R"HTML(<!DOCTYPE html>
 <html lang="en">
 <head>

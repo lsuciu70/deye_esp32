@@ -1,3 +1,4 @@
+#include "EvseClient.h"
 #include "InverterData.h"
 #include "Logger.h"
 #include "ModbusEngine.h"
@@ -22,6 +23,7 @@ void setup() {
   // Pornirea stivei de rețea și a porturilor hardware UART
   NetworkManager::begin();
   hardwareControl.begin();
+  EvseClient::begin();
 
   Logger::logPrintln("[SYSTEM] Deye Engine initialized cleanly.");
 }
@@ -29,6 +31,8 @@ void setup() {
 void loop() {
   // 1. Execuție asincronă pentru socket-uri rețea, Telnet și MQTT
   NetworkManager::loop();
+  if (EvseClient::loop())
+    NetworkManager::publishEvseState();
 
   // 2. Secvențierea interogării Modbus RTU
   if (millis() - lastModbusPoll >= MODBUS_POLL_INTERVAL_MS) {
