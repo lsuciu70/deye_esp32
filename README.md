@@ -254,7 +254,6 @@ while MQTT is disabled.
 | `include/config.h` | Pins, MQTT topics, hostname |
 | `include/config_modbus.h` | Modbus register addresses |
 | `scripts/release_name.py` | Creates `release/deye-esp32.v<version>.bin` after a build |
-| `config/deye_sg04lp3.yaml` | Reference register definitions (scales, rules) for the SG04LP3 family |
 
 ## License
 
