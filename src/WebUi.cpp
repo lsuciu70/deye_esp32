@@ -226,7 +226,8 @@ static void sendEvsePage(int code, const String &message, bool error) {
           "Give it a fixed IP in the router. The charging profile is chosen on "
           "the dashboard, under EV Charging, for one session at a time; the default is Free "
           "charging, at the maximum power above. Choose it before removing the "
-          "charger here: the charger keeps the last limit, which may be 0.</p></main></body></html>";
+          "charger here: the charger keeps the last limit, which may be 0.</p>"
+          "<p class=\"state\"><a href=\"/evse/log\">Register changes</a></p></main></body></html>";
   HttpServer.sendHeader("Cache-Control", "no-store");
   HttpServer.send(code, "text/html; charset=utf-8", html);
 }
@@ -279,6 +280,55 @@ static void handleEvseSave() {
   }
   HttpServer.sendHeader("Location", "/evse?saved=1");
   HttpServer.send(303);
+}
+
+// Changes of the charger's registers. The board has no clock, so it sends ages
+// and the browser turns them into times.
+static void handleEvseLog() {
+  static EvseLog log; // too large for the stack
+  EvseClient::copyLog(log);
+  const uint32_t now = millis();
+  char line[176];
+  String html;
+  html.reserve(4000 + log.count() * 120);
+  html += FPSTR(FORM_PAGE_HEAD);
+  html += "<h1>Charger register changes</h1><p class=\"state\">Newest first, the "
+          "last " + String(EVSE_LOG_SIZE) +
+          " since the board started. Each line ends with the "
+          "charging power before and at the change. Power jumps over 1 kW have "
+          "lines of their own, with the current and voltage per phase.</p><pre>";
+  for (uint16_t i = 0; i < log.count(); i++) {
+    const EvseLog::Entry &e = log.entry(i);
+    const unsigned long age = (now - e.ms) / 1000;
+    int n = snprintf(line, sizeof(line),
+                     "<span data-s=\"%lu\">%lu s ago</span>  ", age, age);
+    if (e.reg == EvseLog::POWER)
+      snprintf(line + n, sizeof(line) - n,
+               "power %u -> %u W  %.1f/%.1f/%.1f A  %.1f/%.1f/%.1f V\n",
+               e.powerBefore * 10, e.power * 10, e.current[0] / 10.0,
+               e.current[1] / 10.0, e.current[2] / 10.0, e.volt[0] / 10.0,
+               e.volt[1] / 10.0, e.volt[2] / 10.0);
+    else
+      snprintf(line + n, sizeof(line) - n,
+               "0x%02X  %u -> %u  (0x%04X -> 0x%04X)  %u -> %u W\n", e.reg,
+               e.before, e.after, e.before, e.after, e.powerBefore * 10,
+               e.power * 10);
+    html += line;
+  }
+  html += log.count() ? "</pre>" : "No changes yet.</pre>";
+  html += "<p class=\"state\">Values now</p><pre>";
+  for (uint8_t r = 0; log.hasValues() && r < EVSE_REG_COUNT; r++) {
+    if (EvseLog::skipped(r))
+      continue;
+    snprintf(line, sizeof(line), "0x%02X  %u (0x%04X)\n", r, log.value(r),
+             log.value(r));
+    html += line;
+  }
+  html += "</pre><script>for(const e of document.querySelectorAll('[data-s]'))"
+          "e.textContent=new Date(Date.now()-e.dataset.s*1000)"
+          ".toLocaleString()</script></main></body></html>";
+  HttpServer.sendHeader("Cache-Control", "no-store");
+  HttpServer.send(200, "text/html; charset=utf-8", html);
 }
 
 static void handleEvseProfile() {
@@ -383,6 +433,7 @@ void WebUi::begin() {
   HttpServer.on("/mqtt/reset", HTTP_POST, handleMqttReset);
   HttpServer.on("/evse", HTTP_GET, handleEvsePage);
   HttpServer.on("/evse", HTTP_POST, handleEvseSave);
+  HttpServer.on("/evse/log", HTTP_GET, handleEvseLog);
   HttpServer.on("/evse/profile", HTTP_POST, handleEvseProfile);
   HttpServer.on("/update", HTTP_GET, handleUpdatePage);
   HttpServer.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);

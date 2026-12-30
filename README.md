@@ -109,6 +109,7 @@ The EV charger protocol and the charging profiles have tests that run on the PC:
 ```sh
 g++ -std=c++17 -Iinclude test/test_evse/test_evse.cpp -o /tmp/test_evse && /tmp/test_evse
 g++ -std=c++17 -Iinclude test/test_evse/test_controller.cpp src/EvseController.cpp -o /tmp/test_controller && /tmp/test_controller
+g++ -std=c++17 -Iinclude test/test_evse/test_log.cpp -o /tmp/test_log && /tmp/test_log
 ```
 
 ## First setup
@@ -156,6 +157,7 @@ Each page has a reset button that deletes its settings:
 | WiFi setup | `http://<ip>/wifi` |
 | MQTT setup | `http://<ip>/mqtt` |
 | EV charger setup | `http://<ip>/evse` |
+| EV charger register changes | `http://<ip>/evse/log` (lost on restart) |
 | Firmware update | `http://<ip>/update` |
 | Logs | `telnet <ip>` (port 23), or the USB serial monitor at 115200 |
 | OTA update | `pio run -t upload` (uses `upload_port`) |
@@ -255,6 +257,7 @@ while MQTT is disabled.
 | `src/EvseController.cpp` | EV charger: charging profiles, decides the limit |
 | `src/EvseManager.cpp` | EV charger: connects the readings, the profile and the settings |
 | `include/EvseProtocol.h` | EV charger: Solarman V5 frames, register decoding |
+| `include/EvseLog.h` | EV charger: last register changes, for `/evse/log` |
 | `include/config_evse.h` | EV charger: register addresses, thresholds, timings |
 | `test/test_evse/` | PC tests of the EV charger protocol and profiles |
 | `include/config.h` | Pins, MQTT topics, hostname |

@@ -28,7 +28,13 @@
 #define EVSE_REG_INPUT_VOLT 0x29    // 3 registers, 0.1 V
 #define EVSE_REG_CURRENT 0x2F       // 3 registers, 0.1 A
 
+// 0x39 looks like status bits. Seen: 0x181 no car, 0x188 plugged in and
+// stopped (once), 0x1A0 charging, 0x281 limit 0, with or without a car
+#define EVSE_LOG_SIZE 200 // register changes kept in RAM, see /evse/log
+#define EVSE_LOG_POWER_STEP 100 // 10 W; such jumps are logged too
+
 #define EVSE_STATE_PAUSED 0 // limit set to 0
+#define EVSE_STATE_STOPPING 3 // limit just set to 0, still drawing power
 #define EVSE_STATE_WAITING 4
 #define EVSE_STATE_CHARGING 11
 

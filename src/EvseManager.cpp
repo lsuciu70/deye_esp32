@@ -95,6 +95,9 @@ bool EvseManager::loop() {
     input.load = sum.load / sum.count;
     sum = {};
   }
+  // Just started: wait for the inverter instead of pausing a running session
+  if (!haveSample && millis() < EVSE_INVERTER_STALE_MS)
+    return true;
   input.nowMs = millis();
   input.inverterOk =
       haveSample && millis() - lastSampleMs < EVSE_INVERTER_STALE_MS;

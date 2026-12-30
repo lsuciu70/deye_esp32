@@ -149,6 +149,7 @@ inline EvseData decode(const uint16_t *regs) {
 inline const char *stateText(uint16_t state) {
   switch (state) {
   case EVSE_STATE_PAUSED: return "Paused";
+  case EVSE_STATE_STOPPING: return "Stopping";
   case EVSE_STATE_WAITING: return "Waiting";
   case EVSE_STATE_CHARGING: return "Charging";
   default: return "Unknown";

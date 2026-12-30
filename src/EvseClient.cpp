@@ -19,6 +19,7 @@ static struct {
   const char *error = nullptr; // of the last attempt, nullptr = it worked
   int32_t newLimit = -1;       // W to write, -1 = nothing
   uint32_t writes = 0;
+  EvseLog log;
 } shared;
 
 static TaskHandle_t task = nullptr;
@@ -79,8 +80,9 @@ static const char *exchange(uint32_t ip, size_t requestLen, size_t &len) {
   return error;
 }
 
+static uint16_t regs[EVSE_REG_COUNT]; // the last reading, task only
+
 static const char *readCharger(uint32_t ip, uint32_t serial, EvseData &data) {
-  static uint16_t regs[EVSE_REG_COUNT];
   size_t len = 0;
   const char *error =
       exchange(ip,
@@ -136,6 +138,7 @@ static void taskLoop(void *) {
           shared.dataMs = millis();
           shared.hasData = true;
           shared.readings++;
+          shared.log.add(regs, shared.dataMs);
         }
       }
     }
@@ -154,6 +157,7 @@ static void apply(const String &host, uint32_t loggerSerial) {
     shared.loggerSerial = loggerSerial;
     shared.generation++;
     shared.hasData = false;
+    shared.log.clear();
     shared.newLimit = -1;
     shared.error = nullptr;
     seenReadings = shared.readings;
@@ -229,6 +233,11 @@ void EvseClient::writeLimit(uint16_t watts) {
 uint32_t EvseClient::writeCount() {
   Lock lock;
   return shared.writes;
+}
+
+void EvseClient::copyLog(EvseLog &out) {
+  Lock lock;
+  out = shared.log;
 }
 
 String EvseClient::status() {

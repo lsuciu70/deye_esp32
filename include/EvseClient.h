@@ -1,5 +1,6 @@
 #pragma once
 #include "EvseData.h"
+#include "EvseLog.h"
 #include <Arduino.h>
 
 struct EvseSettings {
@@ -27,6 +28,9 @@ public:
   static uint32_t writeCount(); // confirmed ones, since the start
   // "disabled", "connecting", "online", or why the last reading failed
   static String status();
+
+  // Copy of the register changes since the start or the last new settings
+  static void copyLog(EvseLog &out);
 
   // Persisted in NVS, applied at once. An empty host disables the module.
   static EvseSettings settings();
