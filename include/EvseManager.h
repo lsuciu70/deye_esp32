@@ -13,8 +13,8 @@ public:
   // Call after every poll in which all Modbus blocks were read
   static void addInverterSample(const InverterData &data);
 
-  // Profile names: "Free charging" (default), "Solar only", "Local only".
-  // False for anything else.
+  // Profile names: "Free charging" (default), "Solar only", "Local only",
+  // "Stop". False for anything else.
   static bool setProfile(const String &name);
   static const char *profileName();
   static const char *statusText();
@@ -22,7 +22,9 @@ public:
   // Persisted in NVS, applied at once
   static uint16_t maxPower(); // W
   static uint8_t minSoc();    // %
-  static void setLimits(uint16_t maxPowerW, uint8_t minSocPct);
+  static uint8_t stopMinutes(); // Stop turns into Free after this long
+  static void setLimits(uint16_t maxPowerW, uint8_t minSocPct,
+                        uint8_t stopMin);
 
   // Last reading plus profile (MQTT state and dashboard), "" without one
   static String stateJson();

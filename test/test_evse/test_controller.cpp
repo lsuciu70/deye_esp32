@@ -210,6 +210,43 @@ int main() {
     s.run(400);
     assert(s.c.currentProfile() == EvseProfile::Free && s.limit == 11000);
   }
+  { // Stop, plug in, pick Local: never charges at the maximum in between
+    Sim s(EvseProfile::Free);
+    s.plugged = false;
+    s.run(60);
+    s.c.choose(EvseProfile::Stop);
+    s.run(6);
+    assert(s.limit == 0);
+    s.plugged = true;
+    s.run(1200);
+    assert(s.evWh == 0 && s.writes == 2);
+    puts(s.c.statusText());
+    s.c.choose(EvseProfile::Local);
+    s.run(120);
+    assert(s.limit > 0 && s.ev > 0 &&
+           s.c.currentProfile() == EvseProfile::Local);
+  }
+  { // Stop while charging, then forgotten: Free after the set time
+    Sim s(EvseProfile::Free);
+    s.c.configure(11000, 30, 10);
+    s.run(300);
+    s.c.choose(EvseProfile::Stop);
+    s.run(590);
+    assert(s.limit == 0 && s.c.currentProfile() == EvseProfile::Stop);
+    s.run(30);
+    assert(s.limit == 11000 && s.c.currentProfile() == EvseProfile::Free);
+    // Chosen again: the time starts over. Restart: the same, without a write
+    s.c.choose(EvseProfile::Stop);
+    s.run(400);
+    s.c.choose(EvseProfile::Stop);
+    s.run(400);
+    s.c.restore(EvseProfile::Stop, s.c.isLimitPending(), false);
+    int w = s.writes;
+    s.run(400);
+    assert(s.c.currentProfile() == EvseProfile::Stop && s.writes == w);
+    s.run(300);
+    assert(s.c.currentProfile() == EvseProfile::Free && s.limit == 11000);
+  }
   { // A lower maximum applies while charging
     Sim s(EvseProfile::Local);
     s.run(300);

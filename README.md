@@ -211,6 +211,11 @@ such as for lack of sun, does not end the session.
 | Free charging (default) | Sets the maximum power once, then does not interfere. The car can also draw from the house battery, down to the level set in the inverter, and from the grid. |
 | Solar only | Follows the surplus sun. The car comes before charging the house battery; nothing is taken from the battery or the grid. Stops when there is not enough sun. |
 | Local only | Sun and house battery, no grid. Stops when the battery falls to the level set on `/evse` (30 % by default, resumes 5 % higher) or the grid would be needed. |
+| Stop | No charging. Turns into Free charging after 30 minutes (set on `/evse`) unless another profile is chosen. |
+
+To start a session directly in Solar only or Local only, choose **Stop**, plug
+the car in, then choose the profile. The time counts from choosing Stop, not
+from plugging in, and starts over if the board restarts.
 
 - The charger cannot go below about 4.2 kW (three phases, 6 A), so charging
   starts at 4.5 kW available and stops under 4 kW.
@@ -221,7 +226,7 @@ such as for lack of sun, does not end the session.
   is raised at most every 5 min, to spare the charger's memory.
 - Solar only and Local only stop charging after a minute without inverter data.
   If the board itself loses power or WiFi, the charger keeps its last limit:
-  the maximum in Free charging, possibly 0 in the middle of the other two.
+  the maximum in Free charging, possibly 0 in the other profiles.
 - Solar only needs an inverter that sells its surplus. Without selling, a full
   battery makes it reduce the PV power and the surplus cannot be seen.
 - To remove the charger, choose Free charging first, then save an empty IP.

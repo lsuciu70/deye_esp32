@@ -628,7 +628,7 @@ void NetworkManager::publishEvseDiscovery() {
     doc["stat_t"] = evseTopic;
     doc["val_tpl"] = "{{ value_json.profile }}";
     doc["cmd_t"] = evseProfileTopic;
-    for (const char *name : {"Free charging", "Solar only", "Local only"})
+    for (const char *name : {"Free charging", "Solar only", "Local only", "Stop"})
       doc["options"].add(name);
     addEvseDevice(doc);
     serializeJson(doc, payload);

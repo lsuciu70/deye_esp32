@@ -35,6 +35,8 @@
 // ---- Charging profiles (EvseController) ----
 #define EVSE_DEFAULT_MAX_POWER_W 11000 // editable on /evse
 #define EVSE_DEFAULT_MIN_SOC 30        // %, Local only; editable on /evse
+#define EVSE_DEFAULT_STOP_MIN 30       // Stop turns into Free after this long; /evse
+#define EVSE_MAX_STOP_MIN 240
 #define EVSE_SOC_HYSTERESIS 5          // %, resume this much above it
 #define EVSE_RATED_POWER_W 22000
 // Three phases at 6 A: below this limit the charger does not go lower

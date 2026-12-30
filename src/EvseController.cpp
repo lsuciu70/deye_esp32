@@ -1,19 +1,44 @@
 #include "EvseController.h"
 #include <algorithm>
+#include <stdio.h>
 
 void EvseController::begin(EvseProfile p, bool pending, bool hasCharged,
                            bool chosen) {
   profile = p;
-  freePending = pending;
+  limitPending = pending;
   charged = hasCharged;
   haveAverage = socBlocked = capped = false;
   startTimer.running = lowTimer.running = endTimer.running = false;
+  stopTimer.running = false;
+  // The gap between writes is not for someone waiting next to the car
+  if (chosen)
+    written = false;
   // Someone who just picked a profile should not wait for the full delay
   startDelay = chosen ? EVSE_FIRST_START_DELAY_MS : EVSE_RESTART_DELAY_MS;
   status = "Checking";
 }
 
 int EvseController::step(const EvseInput &in) {
+  if (profile == EvseProfile::Stop) {
+    if (stopTimer.held(true, in.nowMs, stopMs)) {
+      begin(EvseProfile::Free, true, false, false);
+    } else {
+      if (limitPending && in.limit == 0)
+        limitPending = false;
+      if (limitPending) {
+        status = "Stopping";
+        return writeAllowed(in.nowMs, EVSE_DECREASE_GAP_MS)
+                   ? write(0, in.nowMs)
+                   : NO_WRITE;
+      }
+      const uint32_t left = stopMs - (in.nowMs - stopTimer.since);
+      snprintf(stopText, sizeof(stopText), "Stopped, Free charging in %u min",
+               (unsigned)((left + 59999) / 60000));
+      status = stopText;
+      return NO_WRITE;
+    }
+  }
+
   if (profile != EvseProfile::Free) {
     // The car stopped although it was allowed to charge: full, unplugged or
     // stopped by its owner. Our own pauses (limit 0) do not count.
@@ -34,9 +59,9 @@ int EvseController::step(const EvseInput &in) {
 
   if (profile == EvseProfile::Free) {
     status = "Maximum power, no control";
-    if (freePending && in.limit == maxPower)
-      freePending = false;
-    if (!freePending || !writeAllowed(in.nowMs, EVSE_DECREASE_GAP_MS))
+    if (limitPending && in.limit == maxPower)
+      limitPending = false;
+    if (!limitPending || !writeAllowed(in.nowMs, EVSE_DECREASE_GAP_MS))
       return NO_WRITE;
     return write(maxPower, in.nowMs);
   }

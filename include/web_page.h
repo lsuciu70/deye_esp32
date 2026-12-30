@@ -199,6 +199,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
         <option>Free charging</option>
         <option>Solar only</option>
         <option>Local only</option>
+        <option>Stop</option>
       </select>
       <div class="sub" id="ev-status"></div>
     </div>
@@ -228,6 +229,7 @@ static const char WEB_PAGE_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
        <li>Solar only: surplus sun, stops when there is not enough.</li>
        <li>Local only: sun and house battery, no grid.</li>
        <li>Solar only and Local only last for one session, then it is Free charging again.</li>
+       <li>Stop: no charging, so you can plug in and then pick a profile. Turns into Free charging by itself after a while.</li>
      </ul>
    </div>
   </section>

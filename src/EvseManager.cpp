@@ -7,11 +7,12 @@
 
 static const char *PREFS_NAMESPACE = "evse";
 static const char *const NAMES[] = {"Free charging", "Solar only",
-                                    "Local only"};
+                                    "Local only", "Stop"};
 
 static EvseController controller;
 static uint16_t maxPowerW = EVSE_DEFAULT_MAX_POWER_W;
 static uint8_t minSocPct = EVSE_DEFAULT_MIN_SOC;
+static uint8_t stopMin = EVSE_DEFAULT_STOP_MIN;
 
 // What is in NVS
 static struct {
@@ -30,11 +31,11 @@ static bool haveSample = false;
 static unsigned long lastSampleMs = 0;
 
 // Kept in NVS so that a restart continues the session: the profile, whether the
-// maximum of "Free charging" still has to be written, and whether the car has
+// limit of "Free charging" or "Stop" still has to be written, and whether the car has
 // charged. Writes only what changed, a few times per session.
 static void saveProgress() {
   const EvseProfile profile = controller.currentProfile();
-  const bool pending = controller.isFreePending();
+  const bool pending = controller.isLimitPending();
   const bool charged = controller.hasCharged();
   if (profile == saved.profile && pending == saved.pending &&
       charged == saved.charged)
@@ -56,11 +57,12 @@ void EvseManager::begin() {
   bool charged = p.getBool("charged", false);
   maxPowerW = p.getUShort("max_power", EVSE_DEFAULT_MAX_POWER_W);
   minSocPct = p.getUChar("min_soc", EVSE_DEFAULT_MIN_SOC);
+  stopMin = p.getUChar("stop_min", EVSE_DEFAULT_STOP_MIN);
   p.end();
-  if (profile > (uint8_t)EvseProfile::Local)
+  if (profile > (uint8_t)EvseProfile::Stop)
     profile = 0;
   saved = {(EvseProfile)profile, pending, charged};
-  controller.configure(maxPowerW, minSocPct);
+  controller.configure(maxPowerW, minSocPct, stopMin);
   controller.restore((EvseProfile)profile, pending, charged);
   EvseClient::begin();
 }
@@ -104,7 +106,9 @@ bool EvseManager::loop() {
   int limit = controller.step(input);
   saveProgress();
   if (controller.currentProfile() != before)
-    Logger::logPrintln("[EVSE] Session over, back to " +
+    Logger::logPrintln(String(before == EvseProfile::Stop
+                                  ? "[EVSE] Stop timed out, back to "
+                                  : "[EVSE] Session over, back to ") +
                        String(profileName()) + ".");
   if (limit != EvseController::NO_WRITE) {
     Logger::logPrintln("[EVSE] " + String(profileName()) + ": limit " +
@@ -116,12 +120,13 @@ bool EvseManager::loop() {
 }
 
 bool EvseManager::setProfile(const String &name) {
-  for (uint8_t i = 0; i <= (uint8_t)EvseProfile::Local; i++) {
+  for (uint8_t i = 0; i <= (uint8_t)EvseProfile::Stop; i++) {
     if (name != NAMES[i])
       continue;
     changed = true;
     if (controller.currentProfile() == (EvseProfile)i &&
-        (EvseProfile)i != EvseProfile::Free)
+        (EvseProfile)i != EvseProfile::Free &&
+        (EvseProfile)i != EvseProfile::Stop) // again: its time starts over
       return true; // already running, keep its timers
     controller.choose((EvseProfile)i);
     saveProgress();
@@ -137,18 +142,21 @@ const char *EvseManager::profileName() {
 const char *EvseManager::statusText() { return controller.statusText(); }
 uint16_t EvseManager::maxPower() { return maxPowerW; }
 uint8_t EvseManager::minSoc() { return minSocPct; }
+uint8_t EvseManager::stopMinutes() { return stopMin; }
 
-void EvseManager::setLimits(uint16_t power, uint8_t soc) {
-  if (power == maxPowerW && soc == minSocPct)
+void EvseManager::setLimits(uint16_t power, uint8_t soc, uint8_t stop) {
+  if (power == maxPowerW && soc == minSocPct && stop == stopMin)
     return;
   maxPowerW = power;
   minSocPct = soc;
+  stopMin = stop;
   Preferences p;
   p.begin(PREFS_NAMESPACE, false);
   p.putUShort("max_power", power);
   p.putUChar("min_soc", soc);
+  p.putUChar("stop_min", stop);
   p.end();
-  controller.configure(power, soc);
+  controller.configure(power, soc, stop);
   saveProgress();
 }
 

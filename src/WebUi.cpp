@@ -185,7 +185,7 @@ static void handleMqttSave() {
 static void sendEvsePage(int code, const String &message, bool error) {
   EvseSettings s = EvseClient::settings();
   String html;
-  html.reserve(4500);
+  html.reserve(5000);
   html += FPSTR(FORM_PAGE_HEAD);
   html += "<h1>EV charger</h1><p class=\"state\">Status: <b>" +
           EvseClient::status() + "</b> &middot; Profile: <b>" +
@@ -216,6 +216,11 @@ static void sendEvsePage(int code, const String &message, bool error) {
           "</small><input name=\"soc\" type=\"number\" required min=\"5\" "
           "max=\"95\" value=\"" +
           String(EvseManager::minSoc()) +
+          "\"></label>"
+          "<label>Stop: back to Free charging after, minutes"
+          "<input name=\"stop\" type=\"number\" required min=\"1\" max=\"" +
+          String(EVSE_MAX_STOP_MIN) + "\" value=\"" +
+          String(EvseManager::stopMinutes()) +
           "\"></label><button>Save</button></form>"
           "<p class=\"state\">For the Deye SUN-EVSE22K01, on the same network. "
           "Give it a fixed IP in the router. The charging profile is chosen on "
@@ -260,7 +265,13 @@ static void handleEvseSave() {
   if (minSoc < 5 || minSoc > 95)
     return sendEvsePage(400, "The battery level must be 5-95 %.", true);
 
-  EvseManager::setLimits(maxPower, minSoc);
+  long stopMin = HttpServer.arg("stop").toInt();
+  if (stopMin < 1 || stopMin > EVSE_MAX_STOP_MIN)
+    return sendEvsePage(
+        400, "Stop must last 1-" + String(EVSE_MAX_STOP_MIN) + " minutes.",
+        true);
+
+  EvseManager::setLimits(maxPower, minSoc, stopMin);
   EvseSettings old = EvseClient::settings();
   if (host != old.host || (uint32_t)serial != old.loggerSerial) {
     EvseClient::setSettings(host, (uint32_t)serial);

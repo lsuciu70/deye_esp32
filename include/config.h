@@ -4,7 +4,7 @@
 #include <Arduino.h>
 
 // Shown on the /update page; raise it for every release
-#define FW_VERSION "1.3.0"
+#define FW_VERSION "1.4.0"
 
 // ============================================================================
 // HARDWARE PIN CONFIGURATION (ESP32-C3)
